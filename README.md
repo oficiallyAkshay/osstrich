@@ -1,6 +1,6 @@
 # osstrich
 
-[removed]
+[![License: MIT](https://img.shields.io/badge/license-MIT-black.svg)](LICENSE) ![Installs](https://img.shields.io/github/downloads/oficiallyAkshay/osstrich/total?label=installs&color=black) ![Forks](https://img.shields.io/github/forks/oficiallyAkshay/osstrich?style=flat&label=forks&color=black)
 
 The bird that takes its head out of the sand.
 
