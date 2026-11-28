@@ -13,7 +13,7 @@ Thank you. osstrich exists to make contributing easier, so contributing to it sh
 Install the package from the tarball GitHub attaches to each release:
 
 ```sh
-npm install https://github.com/oficiallyAkshay/osstrich/releases/latest/download/osstrich.tgz
+npm install --global https://github.com/oficiallyAkshay/osstrich/releases/latest/download/osstrich.tgz
 ```
 
 `gh`, `gitleaks`, and any headless coding agent CLI (for example `claude -p` or `codex exec`) must be on PATH for the judgment phases, along with Node 22 or newer.
@@ -26,7 +26,9 @@ osstrich build owner/repo#123
 osstrich status
 ```
 
-`osstrich --help` prints the full command table (`init`, `config`, `env`, `status`, `discover`, `build`, `scrub`, `recheck`, `record`) with its flags.
+`osstrich --help` prints the command table (`init`, `config`, `env`, `status`, `discover`, `build`, `scrub`, `recheck`, `record`), one line each. `osstrich discover --help` prints every flag and argument of `discover`, `build`, `scrub`, `recheck` and `record`.
+
+`osstrich config set` saves a number for `maxFileBytes` and a comma-separated list for `ignore`, `skipDirs` and `stopwords` (`osstrich config set skipDirs node_modules,dist`); every other key takes the text as given.
 
 ## How it thinks
 

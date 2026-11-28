@@ -731,6 +731,22 @@ test("collectInventory: a corrupt (unparseable) lock file is its own gap, not si
 	}
 });
 
+test("collectInventory: two distinct hand patches of one repo under different headings and files stay two rows", async () => {
+	const repoRoot = mkdtempSync(path.join(tmpRoot, "patch-distinct-"));
+	mkdirSync(path.join(repoRoot, "docs"), { recursive: true });
+	writeFileSync(path.join(repoRoot, "docs", "a.md"), ["# Notes", "", "## Patches for acme/widget", "", "1. Fix the startup race.", "", "## More patches for acme/widget", "", "1. Fix the shutdown hang.", ""].join("\n"));
+	writeFileSync(path.join(repoRoot, "docs", "b.md"), ["# Other", "", "## Patches", "", "1. acme/widget: fix the retry loop.", ""].join("\n"));
+	const neverCalled = async () => {
+		throw new Error("should never be called — no row in this fixture needs a lookup");
+	};
+	const result = await collectInventory({ repoRoot, fs: scopedFs(repoRoot), exec: neverCalled, fetch: neverCalled, now: () => 0 });
+	const patches = result.projects.filter((p) => p.kind === "patch");
+	ok("each of the three patches is its own row", patches.length === 3, JSON.stringify(patches.map((p) => p.name)));
+	ok("every row keeps its own label", JSON.stringify(patches.map((p) => p.label).sort()) === JSON.stringify(["Fix the shutdown hang.", "Fix the startup race.", "acme/widget: fix the retry loop."]), JSON.stringify(patches.map((p) => p.label)));
+	ok("the first keeps the plain name", patches.some((p) => p.name === "acme/widget#patch-1"), JSON.stringify(patches.map((p) => p.name)));
+	ok("a repeat name carries its own file and line", patches.some((p) => p.name === "acme/widget#patch-1@docs/a.md:9") && patches.some((p) => p.name === "acme/widget#patch-1@docs/b.md:5"), JSON.stringify(patches.map((p) => p.name)));
+});
+
 test("collectInventory: markdown patch-list repo fallback — heading, nearest paragraph, no context", async () => {
 	{
 		const repoRoot = mkdtempSync(path.join(tmpRoot, "patch-fallback-"));

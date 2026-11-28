@@ -23,7 +23,7 @@
 
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { RATE_LIMIT_FLOOR, RECHECK_CONCURRENCY, extractClaims, recheckClaims } from "../lib/recheck.mjs";
 import { resolveGitleaksBin, scrubPaths, scrubText } from "../lib/scrub.mjs";
 import { test, after } from "node:test";
@@ -222,6 +222,36 @@ test("scrubText: a failure writing the scrub input itself is a soft failure, not
 			JSON.stringify(result),
 		);
 	}
+});
+
+test("scrubText / scrubPaths: a temp folder scrub made itself is removed on success and on failure; a caller's own folder stays", async () => {
+	const seenDirs = [];
+	const cleanExec = async (_cmd, args) => {
+		seenDirs.push(dirname(args[args.indexOf("--config") + 1]));
+		writeFileSync(args[args.indexOf("--report-path") + 1], "[]");
+		return { stdout: "", stderr: "" };
+	};
+	const failingExec = async (_cmd, args) => {
+		seenDirs.push(dirname(args[args.indexOf("--config") + 1]));
+		throw new Error("boom");
+	};
+	const fileA = join(tmpRoot, "cleanup-a.txt");
+	writeFileSync(fileA, "a");
+
+	const results = [
+		await scrubText({ text: "x", termsText: "Widgetco", exec: cleanExec }),
+		await scrubText({ text: "x", termsText: "Widgetco", exec: failingExec }),
+		await scrubPaths({ paths: [fileA], termsText: "Widgetco", exec: cleanExec }),
+		await scrubPaths({ paths: [fileA], termsText: "Widgetco", exec: failingExec }),
+	];
+	ok("each scrub succeeds or fails softly as its exec says", JSON.stringify(results.map((r) => r.ok)) === "[true,false,true,false]", JSON.stringify(results));
+	ok("four scrubs ran in four temp folders", new Set(seenDirs).size === 4, JSON.stringify(seenDirs));
+	ok("no temp folder scrub made is left, with its draft, terms or report", seenDirs.every((dir) => !existsSync(dir)), JSON.stringify(seenDirs.filter((dir) => existsSync(dir))));
+
+	const callerDir = mkdtempSync(join(tmpRoot, "caller-own-"));
+	const callerResult = await scrubText({ text: "x", termsText: "Widgetco", exec: failingExec, tmpDir: callerDir });
+	ok("scrubText fails softly in the caller's folder", callerResult.ok === false);
+	ok("the caller's own folder and its files stay in place", existsSync(join(callerDir, "scrub-input.txt")));
 });
 
 test("scrubPaths: merges findings across sources, stops and reports on first failure", async () => {
@@ -1004,7 +1034,7 @@ test("recheckClaims: an empty rate_limit payload reads as an unknown quota and s
 		ok("no per-claim call runs when the remaining quota can't be read at all", perClaimCalls === 0);
 		ok(
 			"the claim lands in unconfirmable, naming the unreadable remaining quota",
-			result.unconfirmable.length === 1 && result.unconfirmable[0].reason === "gh api core rate limit too low to recheck (remaining undefined)",
+			result.unconfirmable.length === 1 && result.unconfirmable[0].reason === "gh api core rate limit too low to recheck (remaining null)",
 			JSON.stringify(result.unconfirmable),
 		);
 	}

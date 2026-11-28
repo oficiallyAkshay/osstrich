@@ -27,6 +27,27 @@ test('config set writes a dotted key through saveConfig', async () => {
   assert.deepEqual(saved, { agent: { model: 'gpt-5' } });
 });
 
+test('config set writes a numeric key as a number and a list key as a comma-separated list', async () => {
+  const deps = baseDeps();
+  assert.equal(await configRun(['set', 'maxFileBytes', '1024'], deps), 0);
+  assert.equal(await configRun(['set', 'skipDirs', 'node_modules, dist,,vendor'], deps), 0);
+  assert.equal(await configRun(['set', 'stateDir', '/tmp/osstrich-state'], deps), 0);
+  const saved = JSON.parse(deps.fs.readFileSync('/repo/.osstrich.json', 'utf8'));
+  assert.deepEqual(saved, { maxFileBytes: 1024, skipDirs: ['node_modules', 'dist', 'vendor'], stateDir: '/tmp/osstrich-state' });
+});
+
+test('config set of a key the schema does not hold, named like an object built-in, saves the text and never throws', async () => {
+  const deps = baseDeps();
+  assert.equal(await configRun(['set', 'constructor', 'x'], deps), 0);
+  assert.deepEqual(JSON.parse(deps.fs.readFileSync('/repo/.osstrich.json', 'utf8')), { constructor: 'x' });
+});
+
+test('config set refuses a numeric key whose value is not a number and writes nothing', async () => {
+  const deps = baseDeps();
+  await assert.rejects(configRun(['set', 'maxFileBytes', 'lots'], deps), /Invalid config/);
+  assert.equal(deps.fs.existsSync('/repo/.osstrich.json'), false);
+});
+
 test('config get prints the resolved value with no env annotation when unset', async () => {
   const fs = createFakeFs({ '/repo/.osstrich.json': JSON.stringify({ agent: { model: 'gpt-5' } }) });
   const stdout = createSink();
