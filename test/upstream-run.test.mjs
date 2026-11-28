@@ -41,6 +41,7 @@ import { shortlistUpstream, deriveRepoStopwords } from "../lib/upstream.mjs";
 import { markPhase } from "../lib/status.mjs";
 import { runAgentStage } from "../lib/agent.mjs";
 import { main, defaultDeps } from "../lib/cli-core.mjs";
+import { rankProjects as realRankProjects } from "../lib/rank.mjs";
 import { createSink, createFakePrompts } from "./helpers/fake-io.mjs";
 
 function ok(name, cond, detail = "") {
@@ -865,6 +866,58 @@ test("discover: a rank phase's own gaps[] print one line per gap after the phase
 	ok(
 		"the rank gap is printed as its own line, right after the rank summary",
 		stdout.text.includes('osstrich rank gap: "classification.md missing a row for gamma"'),
+		stdout.text,
+	);
+});
+
+/** Run `discover --table` through the real defaultDeps wiring (config,
+ * classification lookup, rankProjects) with only the network phases faked,
+ * and return the rank partial it wrote. */
+async function discoverRankThroughDefaultDeps(repoRoot) {
+	mkdirSync(join(repoRoot, "node_modules"), { recursive: true });
+	const homedir = mkdtempSync(join(tmpdir(), "osstrich-cli-shippedtable-home-"));
+	const real = await defaultDeps({ cwd: repoRoot, fs: nodeFs, env: {}, homedir, exec: async () => ({ stdout: "{}" }) });
+	const runsDir = mkdtempSync(join(tmpdir(), "osstrich-cli-shippedtable-runs-"));
+	const { stdout } = makeCodePhaseDeps({ runsDir });
+	const deps = {
+		...real,
+		runsDir,
+		stdout,
+		collectInventory: async () => ({ status: "complete", projects: [{ name: "dbos", repo: "dbos-inc/dbos-transact-ts", stars: 5 }], gaps: [] }),
+		inferNextSteps: async () => FAKE_INFERRED,
+		shortlistUpstream: async () => FAKE_SHORTLIST,
+	};
+	const code = await main(["discover", "--slug", "shippedtable", "--table"], deps);
+	ok("discover exits 0", code === 0, stdout.text);
+	const dir = join(runsDir, readdirSync(runsDir).find((d) => d.includes("shippedtable")));
+	return JSON.parse(readFileSync(join(dir, "rank.json"), "utf8"));
+}
+
+test("discover: with no local or configured classification file, rank reads the table shipped with the skill", async () => {
+	const rank = await discoverRankThroughDefaultDeps(mkdtempSync(join(tmpdir(), "osstrich-cli-shippedtable-")));
+	ok("a project listed in the shipped table takes that table's class", rank.rows[0]?.class === "company", JSON.stringify(rank.rows));
+	ok("no classification gap when the shipped table was read", rank.gaps.length === 0, JSON.stringify(rank.gaps));
+});
+
+test("discover: a local classification file still wins over the shipped table", async () => {
+	const repoRoot = mkdtempSync(join(tmpdir(), "osstrich-cli-localtable-"));
+	mkdirSync(join(repoRoot, ".osstrich"), { recursive: true });
+	writeFileSync(
+		join(repoRoot, ".osstrich", "classification.md"),
+		"| Project | Class | Reason | Override | Last verified |\n|---|---|---|---|---|\n| dbos-inc/dbos-transact-ts | community | local ruling | | 2026-11-28 |\n",
+	);
+	const rank = await discoverRankThroughDefaultDeps(repoRoot);
+	ok("the local file's class wins", rank.rows[0]?.class === "community", JSON.stringify(rank.rows));
+});
+
+test("discover: no readable classification table prints a classification gap", async () => {
+	const runsDir = mkdtempSync(join(tmpdir(), "osstrich-cli-notable-"));
+	const { deps, stdout } = makeCodePhaseDeps({ runsDir, overrides: { rankProjects: realRankProjects } });
+	const code = await main(["discover", "--slug", "notable", "--table"], deps);
+	ok("discover still exits 0 with no classification table", code === 0);
+	ok(
+		"the rank phase prints a classification gap naming the path it tried",
+		stdout.text.includes('osstrich rank gap: {"source":"classification","file":"/fake/repo/root/does-not-exist-classification.md"'),
 		stdout.text,
 	);
 });
