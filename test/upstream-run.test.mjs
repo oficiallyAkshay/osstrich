@@ -36,16 +36,32 @@ import { basename, join } from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { finishRun, openRun, writePartial } from "../lib/run.mjs";
+import { finishRun, newestRun, openRun, writePartial } from "../lib/run.mjs";
 import { shortlistUpstream, deriveRepoStopwords } from "../lib/upstream.mjs";
 import { markPhase } from "../lib/status.mjs";
 import { runAgentStage } from "../lib/agent.mjs";
 import { main, defaultDeps } from "../lib/cli-core.mjs";
+import { loadEnv } from "../lib/env.mjs";
 import { rankProjects as realRankProjects } from "../lib/rank.mjs";
 import { createSink, createFakePrompts } from "./helpers/fake-io.mjs";
 
 function ok(name, cond, detail = "") {
 	assert.ok(cond, detail ? `${name} — ${detail}` : name);
+}
+
+/**
+The kind ("issue" | "pr"), repo, page cursor and page size of a fake `gh api graphql` list call.
+*/
+function listCall(args) {
+	const field = (key) => args.find((a) => a.startsWith(`${key}=`))?.slice(key.length + 1);
+	return { kind: field("query")?.includes("pullRequests") ? "pr" : "issue", repo: `${field("owner")}/${field("name")}`, after: field("after"), limit: field("limit") };
+}
+
+/**
+A fake `gh api graphql` list response holding one page of `nodes`; the last page unless `pageInfo` says otherwise.
+*/
+function listPage(kind, nodes, pageInfo) {
+	return JSON.stringify({ data: { repository: { [kind === "pr" ? "pullRequests" : "issues"]: { nodes, pageInfo: pageInfo ?? { hasNextPage: false, endCursor: null } } } } });
 }
 
 test("osstrich-upstream: shortlistUpstream over a fake gh", async () => {
@@ -64,13 +80,11 @@ test("osstrich-upstream: shortlistUpstream over a fake gh", async () => {
 			if (concurrencyProbe) {concurrencyProbe(inFlight);}
 			await new Promise((resolve) => {setTimeout(resolve, 5);});
 			inFlight -= 1;
-			const [kind] = args; // "issue" | "pr"
-			const repoIdx = args.indexOf("--repo");
-			const repo = args[repoIdx + 1];
+			const { kind, repo } = listCall(args);
 			const entry = repoResponses[repo];
-			if (!entry) {return { stdout: "[]" };}
+			if (!entry) {return { stdout: listPage(kind, []) };}
 			if (entry.throwFor === kind) {throw new Error(`gh ${kind} list exploded for ${repo}`);}
-			return { stdout: JSON.stringify(entry[kind] || []) };
+			return { stdout: listPage(kind, entry[kind] || []) };
 		};
 		return { exec, getMaxInFlight: () => maxInFlight, getRateLimitCalls: () => rateLimitCalls.length };
 	}
@@ -88,13 +102,13 @@ test("osstrich-upstream: shortlistUpstream over a fake gh", async () => {
 		const repoResponses = {
 			"o/alpha": {
 				issue: [
-					{ number: 5, title: "Unrelated cleanup", updatedAt: "2026-01-01", comments: [{}], url: "https://github.com/o/alpha/issues/5" },
-					{ number: 2, title: "Fix the widget race condition on shutdown", updatedAt: "2026-01-02", comments: [{}, {}], url: "https://github.com/o/alpha/issues/2" },
+					{ number: 5, title: "Unrelated cleanup", updatedAt: "2026-01-01", comments: { totalCount: 1 }, url: "https://github.com/o/alpha/issues/5" },
+					{ number: 2, title: "Fix the widget race condition on shutdown", updatedAt: "2026-01-02", comments: { totalCount: 2 }, url: "https://github.com/o/alpha/issues/2" },
 				],
 				pr: [],
 			},
 			"o/beta": {
-				issue: [{ number: 42, title: "Totally unrelated title", updatedAt: "2026-01-03", comments: 3, url: "https://github.com/o/beta/issues/42" }],
+				issue: [{ number: 42, title: "Totally unrelated title", updatedAt: "2026-01-03", comments: { totalCount: 3 }, url: "https://github.com/o/beta/issues/42" }],
 				pr: [],
 			},
 		};
@@ -102,8 +116,8 @@ test("osstrich-upstream: shortlistUpstream over a fake gh", async () => {
 		const result = await shortlistUpstream({ projects, inferred, exec, concurrency: 4 });
 
 		ok("issues sorted by number ascending (deterministic)", result.byProject.alpha.issues.map((i) => i.number).join(",") === "2,5");
-		ok("comments array collapses to a count", result.byProject.alpha.issues[0].comments === 2);
-		ok("comments already-a-number passes through", result.byProject.beta.issues[0].comments === 3);
+		ok("comments totalCount becomes the item's count", result.byProject.alpha.issues[0].comments === 2);
+		ok("a second repo's totalCount comes through as its own count", result.byProject.beta.issues[0].comments === 3);
 		ok(
 			"keyword match found (title contains 'widget')",
 			result.byProject.alpha.matches.some((m) => m.keyword === "widget" && m.item === "https://github.com/o/alpha/issues/2"),
@@ -146,7 +160,7 @@ test("osstrich-upstream: shortlistUpstream over a fake gh", async () => {
 		};
 		const repoResponses = {
 			"o/alpha": {
-				issue: [{ number: 2, title: "Fix the widget race condition on shutdown", updatedAt: "2026-01-02", comments: [], url: "https://github.com/o/alpha/issues/2" }],
+				issue: [{ number: 2, title: "Fix the widget race condition on shutdown", updatedAt: "2026-01-02", comments: { totalCount: 0 }, url: "https://github.com/o/alpha/issues/2" }],
 				pr: [],
 			},
 		};
@@ -223,7 +237,7 @@ test("osstrich-upstream: shortlistUpstream over a fake gh", async () => {
 		const projects = [{ name: "delta", repo: "o/delta" }];
 		const exec = async (_cmd, args) => {
 			if (args[0] === "api" && args[1] === "rate_limit") {throw new Error("gh not authenticated");}
-			return { stdout: JSON.stringify([{ number: 1, title: "hello", updatedAt: "2026-01-01", comments: 0, url: "https://github.com/o/delta/issues/1" }]) };
+			return { stdout: listPage(listCall(args).kind, [{ number: 1, title: "hello", updatedAt: "2026-01-01", comments: { totalCount: 0 }, url: "https://github.com/o/delta/issues/1" }]) };
 		};
 		const result = await shortlistUpstream({ projects, inferred: {}, exec, minRemaining: 200 });
 		ok("a throwing rate_limit probe never stops the phase", result.budget.stopped === false);
@@ -259,7 +273,7 @@ test("osstrich-upstream: shortlistUpstream over a fake gh", async () => {
 		const projects = [{ name: "eta", repo: "o/eta" }];
 		const exec = async (_cmd, args) => {
 			if (args[0] === "api" && args[1] === "rate_limit") {return { stdout: JSON.stringify({ resources: { core: {} } }) };}
-			if (args[0] === "issue") {
+			if (listCall(args).kind === "issue") {
 				// The empty `.message` (not the constructor argument, to satisfy
 				// unicorn/error-message) is the point of this fixture: it forces
 				// upstream.mjs's `e.message || e` fallback to take its "message is
@@ -270,7 +284,7 @@ test("osstrich-upstream: shortlistUpstream over a fake gh", async () => {
 				err.code = 1;
 				throw err;
 			}
-			return { stdout: JSON.stringify([{ number: 7, title: "a pr with no comments field at all", updatedAt: "2026-01-01", url: "https://github.com/o/eta/pr/7" }]) };
+			return { stdout: listPage("pr", [{ number: 7, title: "a pr with no comments field at all", updatedAt: "2026-01-01", url: "https://github.com/o/eta/pr/7" }]) };
 		};
 		const result = await shortlistUpstream({ projects, inferred: {}, exec });
 		ok("a resources.core.remaining that isn't a number reads as unknown budget, never throws", result.budget.remainingAtStart === null);
@@ -299,8 +313,8 @@ test("osstrich-upstream: shortlistUpstream over a fake gh", async () => {
 		const repoResponses = {
 			"o/theta": {
 				issue: [
-					{ number: 5, updatedAt: "2026-01-01", comments: 0, url: "https://github.com/o/theta/issues/5" }, // no title at all
-					{ number: 99, title: "Duplicate keyword issue referencing 99", updatedAt: "2026-01-02", comments: 0, url: "https://github.com/o/theta/issues/99" },
+					{ number: 5, updatedAt: "2026-01-01", comments: { totalCount: 0 }, url: "https://github.com/o/theta/issues/5" }, // no title at all
+					{ number: 99, title: "Duplicate keyword issue referencing 99", updatedAt: "2026-01-02", comments: { totalCount: 0 }, url: "https://github.com/o/theta/issues/99" },
 				],
 				pr: [],
 			},
@@ -337,7 +351,7 @@ test("osstrich-upstream: shortlistUpstream over a fake gh", async () => {
 		const projects = [{ name: "iota", repo: "o/iota" }];
 		const repoResponses = {
 			"o/iota": {
-				issue: [{ number: 1, title: "gizmotronic overhaul needed", updatedAt: "2026-01-01", comments: 0, url: "https://github.com/o/iota/issues/1" }],
+				issue: [{ number: 1, title: "gizmotronic overhaul needed", updatedAt: "2026-01-01", comments: { totalCount: 0 }, url: "https://github.com/o/iota/issues/1" }],
 				pr: [],
 			},
 		};
@@ -355,6 +369,29 @@ test("osstrich-upstream: shortlistUpstream over a fake gh", async () => {
 			withStopword.byProject.iota.matches.every((m) => m.keyword !== "gizmotronic"),
 			JSON.stringify(withStopword.byProject.iota.matches),
 		);
+	}
+
+	// ── the listing asks only for each comment total, pages by cursor, and
+	//    stops at the per-repo limit of 200 ─────────────────────────────────
+	{
+		const calls = [];
+		const node = (number) => ({ number, title: `item ${number}`, updatedAt: "2026-01-01", comments: { totalCount: number }, url: `https://github.com/o/kappa/issues/${number}` });
+		const exec = async (_cmd, args) => {
+			if (args[0] === "api" && args[1] === "rate_limit") {return { stdout: JSON.stringify({ resources: { core: { remaining: 5000 } } }) };}
+			const call = listCall(args);
+			calls.push({ ...call, query: args.find((a) => a.startsWith("query=")) });
+			if (call.kind === "pr") {return { stdout: listPage("pr", []) };}
+			if (call.after === undefined) {return { stdout: listPage("issue", Array.from({ length: 100 }, (_, i) => node(i + 1)), { hasNextPage: true, endCursor: "c1" }) };}
+			if (call.after === "c1") {return { stdout: listPage("issue", Array.from({ length: 100 }, (_, i) => node(i + 101)), { hasNextPage: true, endCursor: "c2" }) };}
+			throw new Error(`a third page was requested after ${call.after}`);
+		};
+		const result = await shortlistUpstream({ projects: [{ name: "kappa", repo: "o/kappa" }], inferred: {}, exec });
+		const issueCalls = calls.filter((c) => c.kind === "issue");
+		ok("two issue pages are read, the second after the first page's cursor", issueCalls.length === 2 && issueCalls[1].after === "c1", JSON.stringify(issueCalls.map((c) => c.after)));
+		ok("each page asks for at most 100 items", issueCalls.every((c) => c.limit === "100"), JSON.stringify(issueCalls.map((c) => c.limit)));
+		ok("the listing stops at 200 items with no third page", result.byProject.kappa.issues.length === 200 && result.gaps.length === 0, JSON.stringify(result.gaps));
+		ok("each item's comment count is its totalCount", result.byProject.kappa.issues[199].comments === 200);
+		ok("the query asks for each comment total only, never the comment nodes", calls.every((c) => c.query.includes("comments { totalCount }") && !c.query.includes("body")), calls[0].query);
 	}
 
 	// ── nullish `projects`/`inferred` degrade to empty rather than throwing ─
@@ -432,6 +469,7 @@ test("osstrich-run: openRun / writePartial / finishRun", async () => {
 	ok("openRun creates the directory", existsSync(first.dir));
 	ok("openRun writes progress.json", existsSync(join(first.dir, "progress.json")));
 
+	clockMs.value += 1000; // a later start, the same date
 	const second = openRun({ runsDir: runsRoot, slug: "battle", now, fs: nodeFs });
 	ok("second attempt, same slug+date, is attempt-2", basename(second.dir) === "2026-09-06-battle-attempt-2");
 
@@ -450,8 +488,7 @@ test("osstrich-run: openRun / writePartial / finishRun", async () => {
 	ok("no markdown field => mdPath is null and no .md file is written", inventoryPartial.mdPath === null && !existsSync(join(first.dir, "inventory.md")));
 
 	const progressAfterWrites = JSON.parse(readFileSync(join(first.dir, "progress.json"), "utf8"));
-	ok("progress.json records the rank phase's path", progressAfterWrites.phases.rank.path === rankPartial.jsonPath);
-	ok("progress.json records the inventory phase's path", progressAfterWrites.phases.inventory.path === inventoryPartial.jsonPath);
+	ok("progress.json holds only started_at, never a phase index", JSON.stringify(Object.keys(progressAfterWrites)) === '["started_at"]', JSON.stringify(progressAfterWrites));
 
 	const resumedAttempt1 = openRun({ runsDir: runsRoot, slug: "battle-attempt1-check", now, fs: nodeFs });
 	writePartial(resumedAttempt1.dir, "rank", { ok: true }, { fs: nodeFs });
@@ -470,12 +507,11 @@ test("osstrich-run: openRun / writePartial / finishRun", async () => {
 	ok("the runsDir itself got created along the way", existsSync(neverCreatedRoot));
 
 	// ── writePartial against a bare directory with no progress.json yet
-	// falls back to the default (never throws) ─────────────────────────────
+	// writes the partial and never creates a progress.json ─────────────────
 	const bareDir = mkdtempSync(join(tmpdir(), "osstrich-run-bare-"));
 	const barePartial = writePartial(bareDir, "inventory", { projects: [] }, { fs: nodeFs });
 	ok("writePartial against a dir with no pre-existing progress.json still writes the partial", existsSync(barePartial.jsonPath));
-	const bareProgress = JSON.parse(readFileSync(join(bareDir, "progress.json"), "utf8"));
-	ok("the freshly-created progress.json defaults started_at to null", bareProgress.started_at === null);
+	ok("writePartial writes no progress.json of its own", !existsSync(join(bareDir, "progress.json")));
 
 	// ── MED-3: a stale attempts-listing race never clobbers a prior attempt ──
 	// (the report's TOCTOU finding): two openRun calls that both see the SAME
@@ -655,19 +691,16 @@ test("osstrich-run: openRun / writePartial / finishRun", async () => {
 		const resumedAcrossDates = openRun({ runsDir: multiDateRunsDir, slug: "crossday", now: day2, fs: nodeFs, resume: true });
 		ok("resume picks the later DATE's attempt, not just the higher attempt number", resumedAcrossDates.dir === day2Run.dir, resumedAcrossDates.dir);
 
-		// The real fs.readdirSync above happened to list attempts oldest-first,
-		// so the sort comparator only ever saw `a.date < b.date`. A listing
-		// order that puts the NEWER date first forces the comparator to see
-		// `a.date > b.date` too — both directions of the same comparison.
+		// A listing that puts the NEWER run first must still end on it: a later
+		// entry with an older started_at never replaces the newest so far.
+		const startedAt = { "2026-09-02-crossday-attempt-1": "2026-09-02T12:00:00.000Z", "2026-08-31-crossday-attempt-1": "2026-08-31T12:00:00.000Z" };
 		const descendingOrderFs = {
-			readdirSync: () => [
-				{ name: "2026-09-02-crossday-attempt-1", isDirectory: () => true },
-				{ name: "2026-08-31-crossday-attempt-1", isDirectory: () => true },
-			],
+			readdirSync: (_dir, opts) => (opts?.withFileTypes ? Object.keys(startedAt).map((name) => ({ name, isDirectory: () => true })) : Object.keys(startedAt)),
+			readFileSync: (file) => JSON.stringify({ started_at: startedAt[basename(join(file, ".."))] }),
 		};
 		const resumedFromDescendingListing = openRun({ runsDir: "/fake/descending-listing-dir", slug: "crossday", now: day2, fs: descendingOrderFs, resume: true });
 		ok(
-			"resume still finds the later date even when readdir already lists the newer one first",
+			"resume still finds the later start even when readdir already lists the newer one first",
 			basename(resumedFromDescendingListing.dir) === "2026-09-02-crossday-attempt-1",
 			resumedFromDescendingListing.dir,
 		);
@@ -683,6 +716,29 @@ test("osstrich-run: openRun / writePartial / finishRun", async () => {
 		ok("a stray non-directory entry in runsDir never confuses listAttempts", resumedWithStrayFile.dir === realAttempt.dir);
 	}
 }
+});
+
+test("newestRun: the later started_at wins across two slugs on one date and across attempt 2 against attempt 10; a run with no started_at sorts last", () => {
+	const runsDir = mkdtempSync(join(tmpdir(), "osstrich-newest-"));
+	const makeRun = (name, startedAt) => {
+		mkdirSync(join(runsDir, name));
+		if (startedAt) {writeFileSync(join(runsDir, name, "progress.json"), JSON.stringify({ started_at: startedAt }));}
+	};
+	makeRun("2026-09-06-zeta-attempt-1", "2026-09-06T08:00:00.000Z");
+	makeRun("2026-09-06-alpha-attempt-1", "2026-09-06T09:00:00.000Z");
+	makeRun("2026-09-07-gamma-attempt-10", "2026-09-07T08:00:00.000Z");
+	makeRun("2026-09-07-gamma-attempt-2", "2026-09-07T09:00:00.000Z");
+	makeRun("2026-09-08-broken-attempt-1", null);
+	const isAnyRun = () => true;
+	ok("the later start wins across attempt 2 against attempt 10", newestRun({ runsDir, accept: isAnyRun }) === "2026-09-07-gamma-attempt-2");
+	ok(
+		"the later start wins across two slugs on one date, whatever their names",
+		newestRun({ runsDir, accept: (name) => name.startsWith("2026-09-06") }) === "2026-09-06-alpha-attempt-1",
+	);
+	ok("a run with no readable started_at sorts last, and is still found alone", newestRun({ runsDir, accept: (name) => name.includes("broken") || name.includes("zeta") }) === "2026-09-06-zeta-attempt-1");
+	ok("a run with no started_at is found when it is the only one kept", newestRun({ runsDir, accept: (name) => name.includes("broken") }) === "2026-09-08-broken-attempt-1");
+	ok("no kept run gives null", newestRun({ runsDir, accept: () => false }) === null);
+	ok("a runs folder that cannot be listed gives null", newestRun({ runsDir: join(runsDir, "missing"), accept: isAnyRun }) === null);
 });
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -805,6 +861,111 @@ test("discover --table: exit 0 when no project has an upstream match", async () 
 	});
 	const code = await main(["discover", "--slug", "tableclean", "--table"], deps);
 	ok("discover --table exits 0 when nothing matched", code === 0);
+});
+
+const NO_MATCH_SHORTLIST = { byProject: { alpha: { issues: [], prs: [], matches: [] } }, budget: { checked: 1 }, gaps: [] };
+
+test("discover with no upstream match on any bottom-N project starts no agent, writes no verdict.json and says why", async () => {
+	const runsDir = mkdtempSync(join(tmpdir(), "osstrich-cli-nomatch-"));
+	// A minimal inventory shape with no gaps list counts as zero gaps.
+	const { deps, calls, stdout } = makeCodePhaseDeps({ runsDir, overrides: { collectInventory: async () => ({ status: "complete", projects: FAKE_INVENTORY.projects }), shortlistUpstream: async () => NO_MATCH_SHORTLIST } });
+	const code = await main(["discover", "--slug", "nomatch", "--headless"], deps);
+	const dir = join(runsDir, readdirSync(runsDir).find((d) => d.includes("nomatch")));
+	ok("discover exits 0", code === 0, code);
+	ok("no agent stage starts", calls.runAgentStage.length === 0, JSON.stringify(calls.runAgentStage.map((c) => c.stage)));
+	ok("no verdict.json is written", !existsSync(join(dir, "verdict.json")));
+	ok("the blank verdict template is written, as with --table", existsSync(join(dir, "verdict-template.md")));
+	ok("the run says no verdict stage ran", stdout.text.includes("no bottom-N project has an upstream match; no verdict stage ran\n"), stdout.text);
+});
+
+test("discover with no match after phases that recorded gaps says the result is missing data, not a judgment", async () => {
+	const runsDir = mkdtempSync(join(tmpdir(), "osstrich-cli-nomatch-gaps-"));
+	const { deps, calls, stdout } = makeCodePhaseDeps({ runsDir, overrides: { shortlistUpstream: async () => ({ ...NO_MATCH_SHORTLIST, gaps: ["gh issue list failed for o/alpha (soft): offline"] }) } });
+	const code = await main(["discover", "--slug", "nomatchgaps", "--headless"], deps);
+	ok("discover exits 0", code === 0, code);
+	ok("no agent stage starts", calls.runAgentStage.length === 0);
+	ok("the run names the recorded gaps", stdout.text.includes("no verdict stage ran; the phases recorded 1 gap(s), so this is missing data, not a finished judgment"), stdout.text);
+});
+
+test("a resumed discover with no match keeps the valid verdict.json it already holds and builds from it", async () => {
+	const runsDir = mkdtempSync(join(tmpdir(), "osstrich-cli-nomatch-resume-"));
+	const { deps: firstDeps } = makeCodePhaseDeps({ runsDir, overrides: { shortlistUpstream: async () => NO_MATCH_SHORTLIST } });
+	await main(["discover", "--slug", "nomatchresume", "--table"], firstDeps);
+	const dir = join(runsDir, readdirSync(runsDir).find((d) => d.includes("nomatchresume")));
+	const verdictText = JSON.stringify({ rows: [{ name: "alpha", repo: "o/alpha", ruling: "fund", item: "https://github.com/o/alpha/issues/1", need: "race", evidence: ["patch"], gate: "upstream", combinedRank: 1 }] });
+	writeFileSync(join(dir, "verdict.json"), verdictText);
+
+	const { deps, calls } = makeCodePhaseDeps({ runsDir });
+	const code = await main(["discover", "--slug", "nomatchresume", "--resume", "--headless"], deps);
+	ok("the resumed discover exits 0", code === 0, code);
+	ok("the verdict stage never reruns", calls.runAgentStage.every((c) => c.stage !== "verdict"), JSON.stringify(calls.runAgentStage.map((c) => c.stage)));
+	ok("the funded row from the kept verdict is built", calls.runAgentStage.some((c) => c.stage.startsWith("build-")), JSON.stringify(calls.runAgentStage.map((c) => c.stage)));
+	ok("verdict.json is left as it was", readFileSync(join(dir, "verdict.json"), "utf8") === verdictText);
+});
+
+test("the upstream phase lists only the bottom-N projects, and rank still holds the others", async () => {
+	const runsDir = mkdtempSync(join(tmpdir(), "osstrich-cli-bottomn-"));
+	let listed;
+	const { deps } = makeCodePhaseDeps({
+		runsDir,
+		overrides: {
+			rankProjects: () => ({ ...FAKE_RANK, bottom: ["alpha"] }),
+			shortlistUpstream: async (args) => {
+				listed = args.projects.map((p) => p.name);
+				return FAKE_SHORTLIST;
+			},
+		},
+	});
+	await main(["discover", "--slug", "bottomn", "--table"], deps);
+	const dir = join(runsDir, readdirSync(runsDir).find((d) => d.includes("bottomn")));
+	ok("only the bottom-N project is listed upstream", JSON.stringify(listed) === '["alpha"]', JSON.stringify(listed));
+	ok("rank.json still holds the other project", JSON.parse(readFileSync(join(dir, "rank.json"), "utf8")).rows.some((row) => row.name === "beta"));
+});
+
+test("a GH_TOKEN kept only in the repository's .env reaches every gh call osstrich makes", async () => {
+	const repoRoot = mkdtempSync(join(tmpdir(), "osstrich-cli-ghtoken-"));
+	const homedir = mkdtempSync(join(tmpdir(), "osstrich-cli-ghtoken-home-"));
+	writeFileSync(join(repoRoot, ".env"), "GH_TOKEN=made-up-test-token\n");
+	writeFileSync(join(repoRoot, "notes.md"), "retire once https://github.com/o/r/pull/1 merges\n");
+	const env = loadEnv({ repoRoot, fs: nodeFs, env: { PATH: "/usr/bin" } });
+	const ghCalls = [];
+	const exec = async (file, args, opts) => {
+		ghCalls.push({ file, args, token: opts.env?.GH_TOKEN });
+		return { stdout: args[1] === "rate_limit" ? JSON.stringify({ resources: { core: { remaining: 5000 } } }) : JSON.stringify({ state: "open" }) };
+	};
+	const code = await main(["recheck", join(repoRoot, "notes.md")], { fs: nodeFs, env, exec, homedir, cwd: repoRoot, stdout: createSink(), stderr: createSink() });
+	ok("recheck exits 0", code === 0, code);
+	ok("recheck made gh calls", ghCalls.length >= 2 && ghCalls.every((c) => c.file === "gh"), JSON.stringify(ghCalls.map((c) => c.args)));
+	ok("every gh call carries the .env GH_TOKEN", ghCalls.every((c) => c.token === "made-up-test-token"), JSON.stringify(ghCalls.map((c) => c.token)));
+});
+
+test("build without a target orders runs by started_at and skips a newer run with no verdict.json", async () => {
+	const runsDir = mkdtempSync(join(tmpdir(), "osstrich-cli-build-newest-"));
+	const row = (name) => ({ name, repo: `o/${name}`, ruling: "fund", item: `https://github.com/o/${name}/issues/1`, need: "n", evidence: ["patch"], gate: "upstream", combinedRank: 1 });
+	const makeRun = (name, startedAt, verdictRows) => {
+		mkdirSync(join(runsDir, name));
+		writeFileSync(join(runsDir, name, "progress.json"), JSON.stringify({ started_at: startedAt }));
+		if (verdictRows) {writeFileSync(join(runsDir, name, "verdict.json"), JSON.stringify({ rows: verdictRows }));}
+	};
+	makeRun("2026-09-07-discover-attempt-2", "2026-09-07T09:00:00.000Z", [row("stale")]);
+	makeRun("2026-09-07-discover-attempt-10", "2026-09-07T10:00:00.000Z", [row("fresh")]);
+	makeRun("2026-09-07-o-x-1-attempt-1", "2026-09-07T11:00:00.000Z", null);
+	const { deps, calls } = makeCodePhaseDeps({ runsDir });
+	const code = await main(["build"], deps);
+	ok("build exits 0", code === 0, code);
+	ok("build runs the funded row of the run that started last with a verdict", calls.runAgentStage[0]?.stage === "build-fresh", JSON.stringify(calls.runAgentStage.map((c) => c.stage)));
+	ok("build runs in attempt 10's directory", calls.runAgentStage[0]?.runDir === join(runsDir, "2026-09-07-discover-attempt-10"));
+});
+
+test("the stopword walk of the repository runs only in the upstream phase", async () => {
+	const repoRoot = mkdtempSync(join(tmpdir(), "osstrich-cli-stopwords-"));
+	const homedir = mkdtempSync(join(tmpdir(), "osstrich-cli-stopwords-home-"));
+	const listed = [];
+	const spyFs = { ...nodeFs, readdirSync: (dir, opts) => { listed.push(String(dir)); return nodeFs.readdirSync(dir, opts); } };
+	const deps = await defaultDeps({ cwd: repoRoot, fs: spyFs, env: {}, homedir, exec: async () => ({ stdout: "{}" }) });
+	ok("resolving the deps of any command walks nothing", listed.length === 0, JSON.stringify(listed));
+	await deps.shortlistUpstream({ projects: [], inferred: {}, exec: deps.exec });
+	ok("the upstream phase walks the repository for its stopwords", listed.includes(repoRoot), JSON.stringify(listed));
 });
 
 test("discover --table: an incomplete inventory carries through to the verdict line", async () => {
@@ -1004,8 +1165,8 @@ test("build: with a target, a build stage that fails (ok: false) throws an AGENT
 
 test("build: without a target and no run directory has ever been opened, exits 2 with 'no funded row left'", async () => {
 	// deps.runsDir points at a directory that was never created — this
-	// exercises BOTH listRunDirs' own readdirSync-throws-ENOENT soft-fail
-	// (degrades to []) and findNewestRunWithVerdict's "nothing found" path,
+	// exercises BOTH newestRun's own readdirSync-throws-ENOENT soft-fail
+	// (degrades to null) and build's "no run holds a verdict" path,
 	// which is different from (and never reached by) the "every funded row
 	// already built" exhaustion case covered elsewhere.
 	const base = mkdtempSync(join(tmpdir(), "osstrich-cli-buildnorun-"));
@@ -1356,13 +1517,12 @@ test("build: without a target, a status.json that parses but carries no .phases 
 	ok("with nothing recorded as built, alpha (the first funded row) is picked", built[0] === "build-alpha", JSON.stringify(built));
 });
 
-test("discover: headless — a failed build stage skips prs_opened without throwing, and minimal inventory/rank shapes fall back to 0", async () => {
+test("discover: headless — a failed build stage skips prs_opened without throwing, and a minimal inventory shape falls back to 0", async () => {
 	const runsDir = mkdtempSync(join(tmpdir(), "osstrich-cli-headless-minimal-"));
 	const { deps } = makeCodePhaseDeps({
 		runsDir,
 		overrides: {
 			collectInventory: async () => ({ status: "complete" }),
-			rankProjects: () => ({}),
 			runAgentStage: async (args) => {
 				if (args.stage === "verdict") {
 					writeFundedVerdict(args.runDir);
@@ -1381,7 +1541,7 @@ test("discover: headless — a failed build stage skips prs_opened without throw
 	const record = JSON.parse(readFileSync(join(dir, "run-record.jsonl"), "utf8").trim().split("\n").pop());
 	ok("a failed build stage contributes 0 to prs_opened, never throws", record.prs_opened === 0, JSON.stringify(record));
 	ok("projects_inventoried falls back to 0 when inventory carries no .projects", record.projects_inventoried === 0, JSON.stringify(record));
-	ok("bottom_n falls back to 0 when rank carries no .bottom", record.bottom_n === 0, JSON.stringify(record));
+	ok("bottom_n counts rank's bottom-N projects", record.bottom_n === 2, JSON.stringify(record));
 });
 
 // A build stage may already have pushed or commented upstream before it
@@ -1495,6 +1655,9 @@ test("discover --table: every optional summary field falls back to 0/{} when a p
 	ok("rank summary falls back to bottom=0 gaps=0", /osstrich rank: bottom=0 gaps=0 →/.test(stdout.text), stdout.text);
 	ok("infer summary falls back to projects_with_hits=0 gaps=0", /osstrich infer: projects_with_hits=0 gaps=0 →/.test(stdout.text), stdout.text);
 	ok("upstream summary falls back to checked=0 gaps=0", /osstrich upstream: checked=0 gaps=0 →/.test(stdout.text), stdout.text);
+	const dir = join(runsDir, readdirSync(runsDir).find((d) => d.includes("minimalshapes")));
+	const record = JSON.parse(readFileSync(join(dir, "run-record.jsonl"), "utf8").trim());
+	ok("projects_inventoried and bottom_n fall back to 0 when inventory and rank carry no list", record.projects_inventoried === 0 && record.bottom_n === 0, JSON.stringify(record));
 });
 
 test("discover: the default slug, --bottom, and a falsy configPath all take their fallback/provided branches", async () => {

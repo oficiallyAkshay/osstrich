@@ -68,17 +68,21 @@ test('status exits 2 when no run exists at all', async () => {
   assert.match(stderr.text, /no run exists/);
 });
 
-test('status defaults to the newest run and prints one line per phase', async () => {
-  const fs = createFakeFs();
-  writeStatus(
-    '/home/tester/.osstrich/2026-01-01-old',
-    { phases: [{ stage: 'inventory', state: 'done', attempts: 1 }] },
-    { fs },
-  );
-  // Force a distinguishable, later mtime for the "new" run.
+test('status defaults to the run that started last and prints one line per phase', async () => {
+  const fs = createFakeFs({
+    '/home/tester/.osstrich/2026-01-01-old/progress.json': JSON.stringify({ started_at: '2026-01-01T00:00:00.000Z' }),
+    '/home/tester/.osstrich/2026-01-02-new/progress.json': JSON.stringify({ started_at: '2026-01-02T00:00:00.000Z' }),
+  });
   writeStatus(
     '/home/tester/.osstrich/2026-01-02-new',
     { phases: [{ stage: 'inventory', state: 'failed', attempts: 2, error: 'boom' }] },
+    { fs },
+  );
+  // The older run's status file changes last: a later stage inside an
+  // older run never makes it the newest run.
+  writeStatus(
+    '/home/tester/.osstrich/2026-01-01-old',
+    { phases: [{ stage: 'inventory', state: 'done', attempts: 1 }] },
     { fs },
   );
 
@@ -90,23 +94,20 @@ test('status defaults to the newest run and prints one line per phase', async ()
   assert.match(stdout.text, /inventory failed attempts=2 error=boom/);
 });
 
-test('status: a candidate encountered AFTER the current newest, with an equal-or-older mtime, is skipped rather than replacing it', async () => {
-  // createFakeFs's own mtime counter always increases in write order, and
-  // its readdirSync always returns entries in that same write order — so
-  // going through it, a later-iterated candidate can never have an older
-  // mtime, and findNewestRun's own `continue` branch can never fire. A
-  // small hand-rolled fs stub gives this ONE test the independent control
-  // (a directory listing order that DISAGREES with mtime order) needed to
-  // exercise that branch directly, matching a real filesystem where
-  // readdir order and mtime order are unrelated.
+test('status: a run listed after the newest, with an earlier started_at, never replaces it', async () => {
+  // A directory listing order that DISAGREES with start order, as on a
+  // real filesystem where readdir order and start order are unrelated.
   const statusJson = { phases: [{ stage: 'inventory', state: 'done', attempts: 1 }] };
   const oldStatusJson = { phases: [{ stage: 'inventory', state: 'failed', attempts: 2, error: 'boom' }] };
-  const mtimes = { '2026-02-02-new': 500, '2026-02-01-old': 100 };
+  const startedAt = { '2026-02-02-new': '2026-02-02T00:00:00.000Z', '2026-02-01-old': '2026-02-01T00:00:00.000Z' };
   const fs = {
     existsSync: () => true,
     readdirSync: () => ['2026-02-02-new', '2026-02-01-old'],
-    statSync: (p) => ({ mtimeMs: mtimes[path.basename(path.dirname(p))] }),
-    readFileSync: (p) => (path.basename(path.dirname(p)) === '2026-02-01-old' ? JSON.stringify(oldStatusJson) : JSON.stringify(statusJson)),
+    readFileSync: (p) => {
+      const run = path.basename(path.dirname(p));
+      if (path.basename(p) === 'progress.json') {return JSON.stringify({ started_at: startedAt[run] });}
+      return JSON.stringify(run === '2026-02-01-old' ? oldStatusJson : statusJson);
+    },
   };
 
   const stdout = createSink();
