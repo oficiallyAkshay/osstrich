@@ -535,7 +535,7 @@ test("osstrich-run: openRun / writePartial / finishRun", async () => {
 	ok("finished_at reflects the injected clock", line.finished_at === new Date(now()).toISOString());
 	ok("session-supplied fields pass through", line.funded === 2 && line.deferred === 1);
 	ok("unset session-only fields default to null, not 0", line.prs_opened === null && line.gate_migrated === null);
-	ok("the CLI's own four count fields default to 0", line.projects_inventoried === 0 && line.bottom_n === 0 && line.candidates === 0);
+	ok("the CLI's own count fields are also null when not given, never 0", line.projects_inventoried === null && line.bottom_n === null && line.candidates === null);
 
 	await finishRun(first.dir, { funded: 5 }, { fs: nodeFs, now });
 	lines = readFileSync(recordPath, "utf8").trim().split("\n");
@@ -853,6 +853,18 @@ test("discover --table --resume: a resumed code-phase run whose verdict-template
 	ok("the resumed --table pass exits 0", code === 0);
 	ok("--resume still skips every code phase (their partials existed)", secondCalls.inventory === 0 && secondCalls.rank === 0 && secondCalls.infer === 0 && secondCalls.upstream === 0);
 	ok("the verdict template is now written, despite --resume", existsSync(join(dir, "verdict-template.md")));
+});
+
+test("discover --table --resume: a run killed after inventory skips inventory and runs every later phase", async () => {
+	const runsDir = mkdtempSync(join(tmpdir(), "osstrich-cli-resume-partway-"));
+	const { dir } = openRun({ runsDir, slug: "partway", fs: nodeFs });
+	writePartial(dir, "inventory", { projects: [] }, { fs: nodeFs });
+	const { deps, calls } = makeCodePhaseDeps({ runsDir });
+	const code = await main(["discover", "--slug", "partway", "--table", "--resume"], deps);
+	ok("the resumed pass exits 0", code === 0);
+	ok("inventory is read from its partial, not run again", calls.inventory === 0);
+	ok("rank, infer and upstream run because their partials are missing", calls.rank === 1 && calls.infer === 1 && calls.upstream === 1);
+	ok("shortlist.json is written by the resumed pass", existsSync(join(dir, "shortlist.json")));
 });
 
 test("discover: a rank phase's own gaps[] print one line per gap after the phase summary", async () => {
@@ -1505,29 +1517,6 @@ test("discover: the default slug, --bottom, and a falsy configPath all take thei
 	ok("a falsy deps.configPath prints the 'no config' fallback line", stdout.text.includes("osstrich: config no config\n"), stdout.text);
 });
 
-test("standalone phases: the default slug (no --slug at all) and --bottom both take their non-default branches", async () => {
-	const runsDir = mkdtempSync(join(tmpdir(), "osstrich-cli-phase-defaultslug-"));
-	const { deps } = makeCodePhaseDeps({ runsDir });
-	const inventoryCode = await main(["inventory"], deps);
-	ok("inventory with no --slug at all exits 0 (defaults to its own verb as the slug)", inventoryCode === 0);
-	ok("a run directory named for the default slug 'inventory' was opened", readdirSync(runsDir).some((d) => d.includes("-inventory-")), readdirSync(runsDir).join(","));
-
-	let seenBottomN;
-	const { deps: rankDeps } = makeCodePhaseDeps({
-		runsDir,
-		overrides: {
-			rankProjects: (_inventory, _markdown, opts) => {
-				seenBottomN = opts.bottomN;
-				return FAKE_RANK;
-			},
-		},
-	});
-	const soloDir = readdirSync(runsDir).find((d) => d.includes("-inventory-"));
-	const rankCode = await main(["rank", "--dir", join(runsDir, soloDir), "--bottom", "7"], rankDeps);
-	ok("rank --bottom exits 0", rankCode === 0);
-	ok("--bottom is parsed to a real Number for the standalone phase too", seenBottomN === 7, String(seenBottomN));
-});
-
 test("loadRunEndHook (via defaultDeps): a hook module whose default export isn't a function degrades to null", async () => {
 	const repoRoot = mkdtempSync(join(tmpdir(), "osstrich-runendhook-nonfn-"));
 	mkdirSync(join(repoRoot, "node_modules"), { recursive: true });
@@ -1715,32 +1704,10 @@ test("defaultDeps(): real wiring exposes every contract key this CLI needs", asy
 });
 
 // ─────────────────────────────────────────────────────────────────────────
-// Every subcommand `main()` keeps from the private core this was ported
-// from (inventory/rank/infer/upstream/scrub/recheck/record), plus the
-// usage/--slug validation shared across all of them. Ported assertions
-// from that core's own CLI test suite, adapted onto lib/cli-core.mjs's own
-// deps contract.
+// scrub, recheck and record, plus the usage/--slug validation shared
+// across the commands. Ported assertions from the private core's own CLI
+// test suite, adapted onto lib/cli-core.mjs's own deps contract.
 // ─────────────────────────────────────────────────────────────────────────
-
-test("standalone phases: prerequisite errors and the happy chain", async () => {
-	const runsDir = mkdtempSync(join(tmpdir(), "osstrich-cli-phases-"));
-	const { deps } = makeCodePhaseDeps({ runsDir });
-	const soloDir = openRun({ runsDir, slug: "solo-chain", fs: nodeFs }).dir;
-
-	ok("rank with no prior inventory partial exits 1", (await main(["rank", "--dir", soloDir], deps)) === 1);
-	ok("infer with no prior inventory partial exits 1", (await main(["infer", "--dir", soloDir], deps)) === 1);
-	ok("inventory alone exits 0", (await main(["inventory", "--dir", soloDir], deps)) === 0);
-	ok("upstream with an inventory but no infer partial exits 1", (await main(["upstream", "--dir", soloDir], deps)) === 1);
-	ok("infer, given --dir with an existing inventory partial, exits 0", (await main(["infer", "--dir", soloDir], deps)) === 0);
-	ok("upstream after inventory+infer exist exits 0", (await main(["upstream", "--dir", soloDir], deps)) === 0);
-	ok("shortlist.json exists after the standalone upstream phase", existsSync(join(soloDir, "shortlist.json")));
-	ok("rank, given --dir with an existing inventory partial, exits 0", (await main(["rank", "--dir", soloDir], deps)) === 0);
-
-	// --slug (no --dir) opens/reuses its own run directory the same way.
-	const bySlugCode = await main(["inventory", "--slug", "byslug"], deps);
-	ok("inventory --slug (no --dir) exits 0 and opens its own run directory", bySlugCode === 0);
-	ok("a run directory named for the slug was created", readdirSync(runsDir).some((d) => d.includes("byslug")));
-});
 
 function makeScrubDeps(runsDir) {
 	return makeCodePhaseDeps({
@@ -1798,7 +1765,7 @@ test("scrub: findings, clean, paths, an engine failure, --help, and an unrecogni
 for (const flag of ["--bogus", "--help", "-h"]) {
 	test(`build, discover and the other core commands given ${flag} print the usage text, exit 2 and start no agent stage`, async () => {
 		const runsDir = mkdtempSync(join(tmpdir(), "osstrich-cli-badflag-"));
-		const argvs = [["discover", "--slug", "badflag", flag], ["build", "acme/widget#1", flag], ["inventory", flag], ["recheck", flag], ["record", "--dir", runsDir, flag]];
+		const argvs = [["discover", "--slug", "badflag", flag], ["build", "acme/widget#1", flag], ["recheck", flag], ["record", "--dir", runsDir, flag]];
 		for (const argv of argvs) {
 			const { deps, stdout, stderr, calls } = makeCodePhaseDeps({ runsDir });
 			const code = await main(argv, deps);
@@ -1890,8 +1857,7 @@ test("recheck: writes one error line for each path it cannot read", async () => 
 test("record: --dir is required, and appends the session's counts to run-record.jsonl", async () => {
 	const runsDir = mkdtempSync(join(tmpdir(), "osstrich-cli-record-"));
 	const { deps } = makeCodePhaseDeps({ runsDir });
-	await main(["inventory", "--slug", "recordtest"], deps);
-	const dir = join(runsDir, readdirSync(runsDir).find((d) => d.includes("recordtest")));
+	const { dir } = openRun({ runsDir, slug: "recordtest", fs: nodeFs });
 
 	const missingDirCode = await main(["record"], deps);
 	ok("record without --dir exits 2", missingDirCode === 2);
@@ -1923,11 +1889,6 @@ test("--slug is validated against a strict charset before it ever reaches a path
 	ok("discover --slug ../x is rejected with exit 2", traversalCode === 2);
 	ok("the rejection prints usage, not a scan", stdout.lines.some((l) => l.includes("usage: osstrich <command>")));
 	ok("no run directory is created for a rejected slug", readdirSync(runsDir).length === 0, JSON.stringify(readdirSync(runsDir)));
-
-	stdout.lines.length = 0;
-	const phaseTraversalCode = await main(["inventory", "--slug", "../../elsewhere"], deps);
-	ok("a standalone phase command's --slug is validated the same way", phaseTraversalCode === 2);
-	ok("no run directory is created for the rejected phase slug either", readdirSync(runsDir).length === 0);
 
 	stdout.lines.length = 0;
 	const uppercaseCode = await main(["discover", "--slug", "Bad_Slug", "--table"], deps);
