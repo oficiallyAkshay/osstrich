@@ -21,7 +21,7 @@
  * Exits 0 on all-pass, 1 on any failure.
  */
 
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { RATE_LIMIT_FLOOR, RECHECK_CONCURRENCY, extractClaims, recheckClaims } from "../lib/recheck.mjs";
@@ -922,6 +922,45 @@ test("extractClaims: an absent file list, an unreadable file, and a bare PR numb
 			JSON.stringify(claims[0]),
 		);
 	}
+});
+
+test("extractClaims: a folder argument yields the claims of the markdown files under it", async () => {
+	const dir = join(tmpRoot, "recheck-folder");
+	mkdirSync(join(dir, "sub"), { recursive: true });
+	writeFileSync(join(dir, "a.md"), "retire this pin once https://github.com/o/r/pull/1 merges\n");
+	writeFileSync(join(dir, "sub", "b.md"), "drop the shim once https://github.com/o/r/pull/2 ships\n");
+	writeFileSync(join(dir, "notes.txt"), "retire this pin once https://github.com/o/r/pull/3 merges\n");
+	const claims = extractClaims({ files: [dir] });
+	const urls = claims.map((cl) => cl.url).toSorted();
+	assert.deepEqual(urls, ["https://github.com/o/r/pull/1", "https://github.com/o/r/pull/2"]);
+	ok("each claim names the markdown file it came from", claims.some((cl) => cl.file === join(dir, "sub", "b.md")), JSON.stringify(claims));
+});
+
+test("extractClaims: a missing path, an unreadable file and an unreadable subfolder are each named once", async () => {
+	const dir = join(tmpRoot, "recheck-unreadable");
+	const lockedDir = join(dir, "locked");
+	const lockedFile = join(dir, "locked.md");
+	const missing = join(tmpRoot, "recheck-missing.md");
+	mkdirSync(lockedDir, { recursive: true });
+	writeFileSync(join(dir, "ok.md"), "retire this pin once https://github.com/o/r/pull/1 merges\n");
+	writeFileSync(lockedFile, "retire this pin once https://github.com/o/r/pull/2 merges\n");
+	chmodSync(lockedFile, 0o000);
+	chmodSync(lockedDir, 0o000);
+	const skipped = [];
+	try {
+		const claims = extractClaims({ files: [missing, dir], onSkip: (file, error) => {
+			skipped.push({ file, code: error.code });
+		} });
+		ok("the readable file's claim is still found", claims.length === 1 && claims[0].url === "https://github.com/o/r/pull/1", JSON.stringify(claims));
+	} finally {
+		chmodSync(lockedFile, 0o644);
+		chmodSync(lockedDir, 0o755);
+	}
+	assert.deepEqual(
+		skipped.map((s) => s.file).toSorted(),
+		[lockedDir, lockedFile, missing].toSorted(),
+	);
+	ok("the missing path is reported as missing", skipped.find((s) => s.file === missing)?.code === "ENOENT", JSON.stringify(skipped));
 });
 
 test("recheckClaims: an absent claims list and a zero call budget both stop before any gh api call", async () => {

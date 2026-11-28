@@ -1307,9 +1307,12 @@ test("discover: headless — a failed build stage skips prs_opened without throw
 			},
 		},
 	});
+	const { stderr } = deps;
 	const code = await main(["discover", "--slug", "headlessminimal", "--headless"], deps);
 	ok("discover still exits 0 even when the picked build stage fails", code === 0);
 	const dir = join(runsDir, readdirSync(runsDir).find((d) => d.includes("headlessminimal")));
+	const failLine = stderr.lines.find((l) => l.includes("build-alpha"));
+	ok("discover names the failed build stage and its log path", Boolean(failLine?.includes(join(dir, "build-alpha.log"))), JSON.stringify(stderr.lines));
 	const record = JSON.parse(readFileSync(join(dir, "run-record.jsonl"), "utf8").trim().split("\n").pop());
 	ok("a failed build stage contributes 0 to prs_opened, never throws", record.prs_opened === 0, JSON.stringify(record));
 	ok("projects_inventoried falls back to 0 when inventory carries no .projects", record.projects_inventoried === 0, JSON.stringify(record));
@@ -1813,6 +1816,22 @@ test("recheck: prints every bucket's count, including empty ones", async () => {
 	ok("recheck exits 0", code === 0);
 	ok("recheck prints the fired bucket count", stdout.lines.some((l) => l.trim() === "fired: 1"), JSON.stringify(stdout.lines));
 	ok("recheck prints the other buckets even when empty", stdout.lines.some((l) => l.trim() === "contradicted: 0"));
+});
+
+test("recheck: writes one error line for each path it cannot read", async () => {
+	const runsDir = mkdtempSync(join(tmpdir(), "osstrich-cli-recheck-skip-"));
+	const { deps, stderr } = makeCodePhaseDeps({
+		runsDir,
+		overrides: {
+			extractClaims: ({ files, onSkip }) => {
+				for (const file of files) {onSkip(file, new Error(`ENOENT: no such file, open '${file}'`));}
+				return [];
+			},
+		},
+	});
+	const code = await main(["recheck", "gone.md", "also-gone"], deps);
+	ok("recheck exits 0", code === 0);
+	ok("one error line names each unreadable path", stderr.lines.filter((l) => l.startsWith("osstrich recheck: cannot read gone.md") || l.startsWith("osstrich recheck: cannot read also-gone")).length === 2, JSON.stringify(stderr.lines));
 });
 
 test("record: --dir is required, and appends the session's counts to run-record.jsonl", async () => {
