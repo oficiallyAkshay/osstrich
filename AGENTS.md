@@ -6,7 +6,7 @@ Reference: [CONTRIBUTING.md](CONTRIBUTING.md) holds commands, requirements, the 
 
 Commands: `osstrich init`, `config get|set`, `env list|set`, `status [--run <id>]`, `discover [--headless|--table]`, `build [<owner/repo#n|url>]`, `scrub`, `recheck`, `record --dir <runDir>`. Exit 0 is done, exit 2 is a usage error; a thrown `OsstrichError` maps to its own code in `lib/errors.mjs`.
 
-Order of work: `discover` runs inventory, rank, overlap, verdict, then the gate, then a human "go" before `build` starts on the top funded item. `build` runs Phases 0-2 (`skill/references/investigate.md`), then 3-5 (`skill/references/build-and-test.md`, `skill/references/pr-etiquette.md`), then Phase 6 / `capture` (`skill/references/self-learning.md`). The full phase index is in `skill/SKILL.md`. Started at a stage, assume earlier stages already ran.
+Order of work: `discover` runs inventory, rank, overlap, verdict, then the gate, then a human "go" before `build` starts on the top funded item. `build` runs Phases 0-2 (`skill/references/investigate.md`), then 3-5 (`skill/references/build-and-test.md`, `skill/references/pr-etiquette.md`), and ends with its build note. Phase 6 / capture (`skill/references/self-learning.md`) is a separate step of the skill, which the `build` command does not run. The full phase index is in `skill/SKILL.md`. Started at a stage, assume earlier stages already ran.
 
 Operating rules, in full, live in `skill/SKILL.md`: no code before the green light, the gate runs before every build, fund only on overlap, every run writes a run record, classification is read from `skill/references/classification.md` never re-judged, and every PR body, commit and branch name is scrubbed before anything external sees it.
 

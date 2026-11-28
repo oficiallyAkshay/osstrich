@@ -18,6 +18,8 @@ This skill covers both halves: deciding what to contribute (`discover`) and cont
 | Investigate stage of `build` | Phases 0–2 only | `references/investigate.md` | Just scope the problem and the repo's norms |
 | Capture stage of `build` | Phase 6 only | `references/self-learning.md` | Fold a just-finished contribution's learnings back in |
 
+The table names the skill's modes. The `osstrich build` command of the command line covers Phases 0–5 and ends with its build note; it does not run capture, so run Phase 6 as its own step.
+
 Entered at a stage, assume earlier stages' outputs already exist (a verdict row for `build`; a scoped repro + root cause for Phase 3 onward; an opened PR for the capture stage). `discover` writes nothing anywhere except its own run directory — its output is the verdict table, the one rulable thing.
 
 ## Operating rules
