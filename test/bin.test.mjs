@@ -1,5 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import nodeFs, { mkdtempSync, mkdirSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { main, USAGE, formatFailure, buildDeps } from '../bin/osstrich.mjs';
 import { dispatchCore } from '../lib/cli-dispatch.mjs';
 import { OsstrichError } from '../lib/errors.mjs';
@@ -62,6 +65,23 @@ test("main() dispatches a CORE_COMMANDS entry through dispatchCore's real (non-s
   const code = await main(['scrub', '--help'], deps);
   assert.equal(code, 2);
   assert.match(deps.stdout.text, /usage: osstrich <command>/);
+});
+
+test('record through the installed command appends a line that leaves counts it was not given empty', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'osstrich-bin-record-'));
+  mkdirSync(join(root, 'node_modules'));
+  const run = join(root, 'run');
+  mkdirSync(run);
+  const home = mkdtempSync(join(tmpdir(), 'osstrich-bin-record-home-'));
+  const deps = baseDeps({ fs: nodeFs, cwd: root, homedir: home, exec: async () => ({ stdout: '{}' }) });
+  const code = await main(['record', '--dir', run, '--review_rounds', '2'], deps);
+  assert.equal(code, 0, deps.stderr.text);
+  assert.match(deps.stdout.text, /osstrich record: wrote /);
+  assert.match(USAGE, /^ {2}record /m);
+  const line = JSON.parse(readFileSync(join(run, 'run-record.jsonl'), 'utf8').trim());
+  assert.equal(line.review_rounds, 2);
+  assert.ok(Object.values(line).every((value) => value !== 0), JSON.stringify(line));
+  assert.equal(line.projects_inventoried, null);
 });
 
 test('an OsstrichError thrown by a command maps to exit 2 with its hint', async () => {

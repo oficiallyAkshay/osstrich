@@ -4,7 +4,7 @@ Skill path: `skill/SKILL.md`. Install with the skills CLI or copy the folder; it
 
 Reference: [CONTRIBUTING.md](CONTRIBUTING.md) holds commands, requirements, the release process and how the pieces fit. [skill/references/how-it-thinks.md](skill/references/how-it-thinks.md) draws both arcs end to end, read in full alongside this file.
 
-Commands: `osstrich init`, `config get|set`, `env list|set`, `status [--run <id>]`, `discover [--headless|--table]`, `build [<owner/repo#n|url>]`, `scrub`, `recheck`. Exit 0 is done, exit 2 is a usage error; a thrown `OsstrichError` maps to its own code in `lib/errors.mjs`.
+Commands: `osstrich init`, `config get|set`, `env list|set`, `status [--run <id>]`, `discover [--headless|--table]`, `build [<owner/repo#n|url>]`, `scrub`, `recheck`, `record --dir <runDir>`. Exit 0 is done, exit 2 is a usage error; a thrown `OsstrichError` maps to its own code in `lib/errors.mjs`.
 
 Order of work: `discover` runs inventory, rank, overlap, verdict, then the gate, then a human "go" before `build` starts on the top funded item. `build` runs Phases 0-2 (`skill/references/investigate.md`), then 3-5 (`skill/references/build-and-test.md`, `skill/references/pr-etiquette.md`), then Phase 6 / `capture` (`skill/references/self-learning.md`). The full phase index is in `skill/SKILL.md`. Started at a stage, assume earlier stages already ran.
 

@@ -26,7 +26,7 @@ osstrich build owner/repo#123
 osstrich status
 ```
 
-`osstrich --help` prints the full command table (`init`, `config`, `env`, `status`, `discover`, `build`, `scrub`, `recheck`) with its flags.
+`osstrich --help` prints the full command table (`init`, `config`, `env`, `status`, `discover`, `build`, `scrub`, `recheck`, `record`) with its flags.
 
 ## How it thinks
 

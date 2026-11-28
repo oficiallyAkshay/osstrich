@@ -27,9 +27,10 @@ Commands:
   build [<owner/repo#n|url>]       run one contribution to a merged PR
   scrub                            check a draft for personal/internal info
   recheck                          re-verify a previously tracked contribution
+  record --dir <runDir> [counts]   append the counts a session knows to a run record
 `;
 
-const CORE_COMMANDS = new Set(['discover', 'build', 'scrub', 'recheck']);
+const CORE_COMMANDS = new Set(['discover', 'build', 'scrub', 'recheck', 'record']);
 
 export function buildDeps({ argv = process.argv, env = process.env } = {}) {
   const cwd = process.cwd();
