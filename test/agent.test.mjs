@@ -71,6 +71,40 @@ test('a non-argv-model agent gets OSSTRICH_MODEL in its environment instead', as
   assert.equal(receivedEnv.OSSTRICH_MODEL, 'gpt-5');
 });
 
+for (const [command, model, expected] of [
+  ['claude --verbose -p', 'sonnet', ['--verbose', '-p', '--model', 'sonnet']],
+  ['codex --full-auto exec', 'gpt-5', ['--full-auto', 'exec', '--model', 'gpt-5']],
+  ['claude -p --model opus', 'sonnet', ['-p', '--model', 'opus']],
+  ['codex exec -m o3', 'gpt-5', ['exec', '-m', 'o3']],
+  ['claude -p --model=opus', 'sonnet', ['-p', '--model=opus']],
+]) {
+  test(`"${command}" with model ${model} runs with args ${expected.join(' ')}`, async () => {
+    const runDir = tmpRunDir();
+    let received;
+    const exec = async (file, args, opts) => {
+      received = { args, env: opts.env };
+      return { exitCode: 0 };
+    };
+    await runAgentStage({ stage: 'verdict', prompt: 'p', cwd: runDir, command, model, env: {}, runDir, exec, timeoutMs: 5000 });
+    assert.deepEqual(received.args, expected);
+    assert.equal(received.env.OSSTRICH_MODEL, undefined);
+  });
+}
+
+test('a stage that failed and then succeeds in the same run directory keeps no error', async () => {
+  const runDir = tmpRunDir();
+  const failing = async () => {
+    throw new Error('agent exploded');
+  };
+  await runAgentStage({ stage: 'verdict', prompt: 'p', cwd: runDir, command: 'aider', model: null, env: {}, runDir, exec: failing, timeoutMs: 5000, retry: false });
+  assert.match(readStatus(runDir).phases[0].error, /agent exploded/);
+
+  await runAgentStage({ stage: 'verdict', prompt: 'p', cwd: runDir, command: 'aider', model: null, env: {}, runDir, exec: async () => ({ exitCode: 0 }), timeoutMs: 5000 });
+  const [phase] = readStatus(runDir).phases;
+  assert.equal(phase.state, 'done');
+  assert.equal(phase.error, undefined);
+});
+
 test('a failing stage retries once, then records "failed" and appends errors.jsonl', async () => {
   const runDir = tmpRunDir();
   let callCount = 0;
