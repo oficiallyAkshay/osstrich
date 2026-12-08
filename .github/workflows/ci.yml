@@ -84,9 +84,12 @@ jobs:
       # eslint or gitleaks hook is invoked only has to be made once. pipx
       # ships preinstalled on the runner image, so this needs no extra setup
       # step for a repo with no other Python use. gitleaks's own pre-commit
-      # hook only sees staged files, which is nothing on a fresh checkout;
-      # the step below covers the full history that hook cannot see.
+      # hook only sees staged files, which is nothing on a fresh checkout, so
+      # SKIP spares CI building its environment for a scan of nothing; the
+      # secrets scan step below covers the full history instead.
       - run: pipx run pre-commit run --all-files --show-diff-on-failure
+        env:
+          SKIP: gitleaks
 
       # pinact has no pre-commit hook of its own to pin to, so it runs as its
       # own step: every `uses:` must be a full commit SHA, and that SHA must

@@ -65,10 +65,10 @@ A merge never cuts a release. A release is cut on purpose, by pushing a version 
 | --- | --- | --- |
 | test suite with coverage | `test`, on Node 22 and 24 | yes |
 | coverage upload | `test`, Node 24 only | no |
-| pre-commit hooks (eslint, actionlint, zizmor, gitleaks) and pinact | `lint` | yes |
+| pre-commit hooks (eslint, actionlint, zizmor; the gitleaks hook is skipped in CI, as it sees only staged files) and pinact | `lint` | yes |
 | secrets scan over the whole history (gitleaks-action, not a pre-commit hook here since it needs history a hook never sees) | `lint` | yes |
 | gate | `ci` | yes |
-| README, CONTRIBUTING and docs check, every count badge run and verified | `readme check`, every push, pull request and weekly | no |
+| README, CONTRIBUTING and docs check, every count badge run and verified | `readme check`, push to main, pull request and weekly | no |
 | dependency review of manifest changes | `dependency-review`, pull requests only | no |
 | dependency audit (`npm audit`) | `audit`, weekly and on a pull request touching `package-lock.json` | no |
 | dependabot auto-merge | pull requests from Dependabot | no, it only arms auto-merge; the checks above still gate the merge itself |
