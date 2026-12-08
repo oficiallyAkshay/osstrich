@@ -1,0 +1,3 @@
+#!/bin/sh
+# Runs before every push (npm install points git here). CI's lint job stays the backstop.
+exec npx eslint .

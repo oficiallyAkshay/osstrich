@@ -61,6 +61,8 @@ A merge never cuts a release. A release is cut on purpose, by pushing a version 
 
 ## What CI runs
 
+`npm install` and `npm ci` also point git at the tracked `.githooks` folder, whose pre-push hook runs ESLint, so a lint error stops the push on your machine instead of in CI. This setting makes git ignore hooks in `.git/hooks`, such as those `pre-commit install` adds; `git config --unset core.hooksPath` turns it off.
+
 | Check | Runs on | Blocks merge |
 | --- | --- | --- |
 | test suite with coverage | `test`, on Node 22 and 24 | yes |
