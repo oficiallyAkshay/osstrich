@@ -2073,8 +2073,7 @@ test("shortlistUpstream: one shared title word is no match; two distinct whole w
 	const exec = async (_cmd, args) => {
 		if (args[0] === "api" && args[1] === "rate_limit") {return { stdout: JSON.stringify({ resources: { core: { remaining: 5000 } } }) };}
 		const { kind, repo } = listCall(args);
-		if (kind === "pr") {return { stdout: listPage("pr", []) };}
-		return { stdout: listPage("issue", [{ number: 1, title: titles[repo], updatedAt: "2026-01-01", comments: { totalCount: 0 }, url: `https://github.com/${repo}/issues/1` }]) };
+		return { stdout: kind === "pr" ? listPage("pr", []) : listPage("issue", [{ number: 1, title: titles[repo], updatedAt: "2026-01-01", comments: { totalCount: 0 }, url: `https://github.com/${repo}/issues/1` }]) };
 	};
 	const projects = [{ name: "one", repo: "o/one" }, { name: "two", repo: "o/two" }, { name: "part", repo: "o/part" }];
 	const hit = (text) => [{ signal: "doc-note", text }];
