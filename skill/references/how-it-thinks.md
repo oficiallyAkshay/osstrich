@@ -41,7 +41,7 @@ step, `[human]` a required green light.
 | OVERLAP                                                     [AI] |
 | Q: is this need of ours really this item of theirs, or a bug we  |
 |    found that they were never told about?                        |
-| order and depth from RANK: bottom N read in full, rest by keyword|
+| bottom N, plus every library we patch or work around, any rank   |
 | A: candidates, one need to one item each                         |
 +---------------------------------+--------------------------------+
                                   v  candidates judged in parallel

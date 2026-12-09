@@ -1517,3 +1517,21 @@ test("collectInventory: a registry call that never answers is aborted by the cal
 		);
 	}
 });
+
+test("collectInventory: a score like 40/40 or a date range like 2026-09-20/21 is never read as a repository, and a real owner/repo still is", async () => {
+	const repoRoot = mkdtempSync(path.join(tmpRoot, "patch-not-a-repo-"));
+	mkdirSync(path.join(repoRoot, "docs"), { recursive: true });
+	writeFileSync(
+		path.join(repoRoot, "docs", "notes.md"),
+		["# Notes", "", "## Patches", "", "1. The retry fix passes 40/40 runs (see my_notes/today).", "2. Landed 2026-09-20/21, then acme/widget took it.", ""].join("\n"),
+	);
+	const neverCalled = async () => {
+		throw new Error("should never be called — no row in this fixture needs a lookup");
+	};
+	const result = await collectInventory({ repoRoot, fs: scopedFs(repoRoot), exec: neverCalled, fetch: neverCalled, now: () => 0 });
+	const repos = result.projects.filter((p) => p.kind === "patch").map((p) => p.repo);
+	ok("no row names 40/40 as its repository", !repos.includes("40/40"), JSON.stringify(repos));
+	ok("no row names my_notes/today, an owner GitHub refuses", !repos.includes("my_notes/today"), JSON.stringify(repos));
+	ok("no row names 2026-09-20/21 as its repository", !repos.includes("2026-09-20/21"), JSON.stringify(repos));
+	ok("the item that also names acme/widget still yields acme/widget", repos.includes("acme/widget"), JSON.stringify(repos));
+});

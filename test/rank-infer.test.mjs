@@ -684,3 +684,32 @@ test("osstrich-infer: a manifest key that doesn't literally appear as \"key\" in
 	ok("the override hit still fires despite the unicode-escaped key", Boolean(hit), JSON.stringify(result.byProject));
 	ok("lineOf's not-found fallback lands on line 1, never a thrown/undefined line", hit?.line === 1, JSON.stringify(hit));
 });
+
+test("osstrich-infer: a line in a configured workaround-notes file is a workaround-note hit, and the same line elsewhere stays a doc-note", () => {
+	const root = mkdtempSync(join(tmpdir(), "osstrich-infer-workaround-"));
+	mkdirSync(join(root, "notes"), { recursive: true });
+	writeFileSync(join(root, "notes", "QUIRKS_queue.md"), "The acme-queue worker can hang on shutdown; we retry it.\n");
+	writeFileSync(join(root, "README.md"), "The acme-queue worker can hang on shutdown; we retry it.\n");
+	const result = inferNextSteps({ repoRoot: root, fs: { readdirSync, readFileSync }, projects: [{ name: "acme-queue", repo: "acme/queue" }], workaroundNotes: ["notes/QUIRKS_*.md"] });
+	const hits = result.byProject["acme-queue"] || [];
+	ok("the configured file gives a workaround-note hit", hits.some((h) => h.signal === "workaround-note" && h.file === "notes/QUIRKS_queue.md"), JSON.stringify(hits));
+	ok("a file not named in the setting stays a doc-note", hits.some((h) => h.signal === "doc-note" && h.file === "README.md"), JSON.stringify(hits));
+	rmSync(root, { recursive: true, force: true });
+});
+
+test("osstrich-infer: a hand-patch hit survives when the project already holds 50 weaker hits", () => {
+	const root = mkdtempSync(join(tmpdir(), "osstrich-infer-cap-"));
+	mkdirSync(join(root, "src"), { recursive: true });
+	for (let i = 0; i < 12; i += 1) {
+		writeFileSync(join(root, "src", `f${i}.js`), Array.from({ length: 5 }, () => "// TODO acme-queue quirk").join("\n"));
+	}
+	const projects = [
+		{ name: "acme-queue", repo: "acme/queue" },
+		{ kind: "patch", name: "acme/queue#patch-1", repo: "acme/queue", label: "Fix the shutdown hang.", sources: [{ file: "docs/patches.md", line: 4 }] },
+	];
+	const result = inferNextSteps({ repoRoot: root, fs: { readdirSync, readFileSync }, projects });
+	const hits = result.byProject["acme-queue"] || [];
+	ok("the weaker hits fill the cap of 50", hits.filter((h) => h.signal === "code-note").length === 50, String(hits.length));
+	ok("the hand-patch hit is kept", hits.some((h) => h.signal === "hand-patch"), JSON.stringify(hits.map((h) => h.signal)));
+	rmSync(root, { recursive: true, force: true });
+});

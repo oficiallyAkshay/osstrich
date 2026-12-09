@@ -875,7 +875,7 @@ test("discover with no upstream match on any bottom-N project starts no agent, w
 	ok("no agent stage starts", calls.runAgentStage.length === 0, JSON.stringify(calls.runAgentStage.map((c) => c.stage)));
 	ok("no verdict.json is written", !existsSync(join(dir, "verdict.json")));
 	ok("the blank verdict template is written, as with --table", existsSync(join(dir, "verdict-template.md")));
-	ok("the run says no verdict stage ran", stdout.text.includes("no bottom-N project has an upstream match; no verdict stage ran\n"), stdout.text);
+	ok("the run says no verdict stage ran", stdout.text.includes("no bottom-N project has an upstream match and no project holds a patch or workaround note; no verdict stage ran\n"), stdout.text);
 });
 
 test("discover with no match after phases that recorded gaps says the result is missing data, not a judgment", async () => {
@@ -887,7 +887,7 @@ test("discover with no match after phases that recorded gaps says the result is 
 	ok("the run names the recorded gaps", stdout.text.includes("no verdict stage ran; the phases recorded 1 gap(s), so this is missing data, not a finished judgment"), stdout.text);
 });
 
-test("a resumed discover with no match keeps the valid verdict.json it already holds and builds from it", async () => {
+test("a resumed discover --build with no match keeps the valid verdict.json it already holds and builds from it", async () => {
 	const runsDir = mkdtempSync(join(tmpdir(), "osstrich-cli-nomatch-resume-"));
 	const { deps: firstDeps } = makeCodePhaseDeps({ runsDir, overrides: { shortlistUpstream: async () => NO_MATCH_SHORTLIST } });
 	await main(["discover", "--slug", "nomatchresume", "--table"], firstDeps);
@@ -896,7 +896,7 @@ test("a resumed discover with no match keeps the valid verdict.json it already h
 	writeFileSync(join(dir, "verdict.json"), verdictText);
 
 	const { deps, calls } = makeCodePhaseDeps({ runsDir });
-	const code = await main(["discover", "--slug", "nomatchresume", "--resume", "--headless"], deps);
+	const code = await main(["discover", "--slug", "nomatchresume", "--resume", "--headless", "--build"], deps);
 	ok("the resumed discover exits 0", code === 0, code);
 	ok("the verdict stage never reruns", calls.runAgentStage.every((c) => c.stage !== "verdict"), JSON.stringify(calls.runAgentStage.map((c) => c.stage)));
 	ok("the funded row from the kept verdict is built", calls.runAgentStage.some((c) => c.stage.startsWith("build-")), JSON.stringify(calls.runAgentStage.map((c) => c.stage)));
@@ -1291,7 +1291,7 @@ test("discover: headless picks the single best funded row (by evidence count, th
 		},
 	});
 
-	const code = await main(["discover", "--slug", "headless", "--headless"], deps);
+	const code = await main(["discover", "--slug", "headless", "--headless", "--build"], deps);
 	ok("discover with a picked candidate exits 0", code === 0, deps.stderr?.text);
 
 	const buildCalls = calls.runAgentStage.filter((c) => c.stage.startsWith("build-"));
@@ -1309,7 +1309,7 @@ test("discover: headless picks the single best funded row (by evidence count, th
 	ok("record.prs_opened is read from the build stage's own first line", record.prs_opened === 1, JSON.stringify(record));
 });
 
-test("discover: no TTY behaves as headless even without --headless", async () => {
+test("discover --build: no TTY behaves as headless even without --headless", async () => {
 	const runsDir = mkdtempSync(join(tmpdir(), "osstrich-cli-notty-"));
 	let isInteractivePromptUsed = false;
 	const { deps, calls } = makeCodePhaseDeps({
@@ -1329,8 +1329,8 @@ test("discover: no TTY behaves as headless even without --headless", async () =>
 			},
 		},
 	});
-	await main(["discover", "--slug", "nottytest"], deps);
-	ok("no TTY and no --headless still runs exactly one build stage (headless default)", calls.runAgentStage.filter((c) => c.stage.startsWith("build-")).length === 1);
+	await main(["discover", "--slug", "nottytest", "--build"], deps);
+	ok("no TTY and no --headless with --build still runs exactly one build stage (headless default)", calls.runAgentStage.filter((c) => c.stage.startsWith("build-")).length === 1);
 	ok("the interactive multiselect prompt was never actually invoked", isInteractivePromptUsed === false || calls.runAgentStage.length > 0);
 });
 
@@ -1533,7 +1533,7 @@ test("discover: headless — a failed build stage skips prs_opened without throw
 		},
 	});
 	const { stderr } = deps;
-	const code = await main(["discover", "--slug", "headlessminimal", "--headless"], deps);
+	const code = await main(["discover", "--slug", "headlessminimal", "--headless", "--build"], deps);
 	ok("discover still exits 0 even when the picked build stage fails", code === 0);
 	const dir = join(runsDir, readdirSync(runsDir).find((d) => d.includes("headlessminimal")));
 	const failLine = stderr.lines.find((l) => l.includes("build-alpha"));
@@ -1578,7 +1578,7 @@ test("discover: a failing build stage runs the agent once, never retried", async
 	const runsDir = mkdtempSync(join(tmpdir(), "osstrich-cli-discoverbuildonce-"));
 	const execCalls = [];
 	const { deps } = makeCodePhaseDeps({ runsDir, overrides: { runAgentStage: failingRealBuildStage(execCalls) } });
-	await main(["discover", "--slug", "buildonce", "--headless"], deps);
+	await main(["discover", "--slug", "buildonce", "--headless", "--build"], deps);
 	const dir = join(runsDir, readdirSync(runsDir).find((d) => d.includes("buildonce")));
 	const phase = JSON.parse(readFileSync(join(dir, "status.json"), "utf8")).phases.find((p) => p.stage === "build-alpha");
 	ok("the build phase records attempts 1", phase.attempts === 1, JSON.stringify(phase));
@@ -1612,7 +1612,7 @@ test("discover --resume: a valid verdict.json skips the verdict stage, and only 
 	writeDoneRowsOneWithoutNotes(dir);
 
 	const { deps, calls, stdout } = makeCodePhaseDeps({ runsDir });
-	const code = await main(["discover", "--slug", "resumeverdict", "--resume", "--headless"], deps);
+	const code = await main(["discover", "--slug", "resumeverdict", "--resume", "--headless", "--build"], deps);
 	ok("the resumed discover exits 0", code === 0, deps.stderr.text);
 	ok("the verdict stage did not run again", calls.runAgentStage.every((c) => c.stage !== "verdict"), JSON.stringify(calls.runAgentStage.map((c) => c.stage)));
 	ok("a skip line accounts for the verdict", /osstrich verdict: skipped \(partial present\)/.test(stdout.text), stdout.text);
@@ -1937,6 +1937,7 @@ for (const flag of ["--bogus", "--help", "-h"]) {
 			assert.equal(stderr.text, "", argv.join(" "));
 			assert.equal(calls.runAgentStage.length, 0, argv.join(" "));
 			assert.equal(calls.inventory, 0, argv.join(" "));
+			assert.deepEqual(readdirSync(runsDir), [], `${argv.join(" ")} writes no run folder`);
 		}
 	});
 }
@@ -2062,3 +2063,81 @@ test("--slug is validated against a strict charset before it ever reaches a path
 	ok("a slug matching the allowed charset is accepted (not rejected as usage)", validCode !== 2);
 	ok("a run directory was created for the valid slug", readdirSync(runsDir).some((d) => d.includes("valid-slug-123")));
 });
+
+test("shortlistUpstream: one shared title word is no match; two distinct whole words of one hit are", async () => {
+	const titles = {
+		"o/one": "Expose the module loader",
+		"o/two": "Shutdown hangs while the module loader drains",
+		"o/part": "Modules and loaders refactor",
+	};
+	const exec = async (_cmd, args) => {
+		if (args[0] === "api" && args[1] === "rate_limit") {return { stdout: JSON.stringify({ resources: { core: { remaining: 5000 } } }) };}
+		const { kind, repo } = listCall(args);
+		if (kind === "pr") {return { stdout: listPage("pr", []) };}
+		return { stdout: listPage("issue", [{ number: 1, title: titles[repo], updatedAt: "2026-01-01", comments: { totalCount: 0 }, url: `https://github.com/${repo}/issues/1` }]) };
+	};
+	const projects = [{ name: "one", repo: "o/one" }, { name: "two", repo: "o/two" }, { name: "part", repo: "o/part" }];
+	const hit = (text) => [{ signal: "doc-note", text }];
+	const inferred = { one: hit("the module export breaks our bundle"), two: hit("worker hangs on shutdown while the module drains"), part: hit("module loader workaround") };
+	const result = await shortlistUpstream({ projects, inferred, exec });
+	assert.deepEqual(result.byProject.one.matches, [], "one shared word ('module') is no match");
+	assert.deepEqual(result.byProject.two.matches.map((m) => m.keyword).sort(), ["drains", "hangs", "module", "shutdown"], "distinct whole words of one hit match");
+	assert.deepEqual(result.byProject.part.matches, [], "a word inside a longer title word is not a whole-word match");
+});
+
+test("discover: a project outside the bottom N with a hand patch, and one named in a workaround note, both reach the upstream phase and the verdict stage with no upstream match", async () => {
+	const runsDir = mkdtempSync(join(tmpdir(), "osstrich-cli-strong-"));
+	let listed;
+	const { deps, calls } = makeCodePhaseDeps({
+		runsDir,
+		overrides: {
+			collectInventory: async () => ({ status: "complete", projects: [{ name: "alpha", repo: "o/alpha" }, { name: "beta", repo: "o/beta" }, { name: "gamma", repo: "o/gamma" }, { name: "delta", repo: "o/delta" }], gaps: [] }),
+			rankProjects: () => ({ rows: [{ name: "alpha" }, { name: "beta" }, { name: "gamma" }, { name: "delta" }], bottom: ["alpha"], unclassified: [] }),
+			inferNextSteps: async () => ({
+				byProject: {
+					beta: [{ signal: "hand-patch", file: "docs/patches.md", line: 3, text: "Fix the beta shutdown hang." }],
+					gamma: [{ signal: "workaround-note", file: "notes/QUIRKS.md", line: 1, text: "gamma can race on start; we retry it" }],
+					delta: [{ signal: "exact-pin", file: "package.json", line: 4, text: "\"delta\": \"1.0.0\"" }],
+				},
+				gaps: [],
+			}),
+			shortlistUpstream: async (args) => {
+				listed = args.projects.map((p) => p.name);
+				return { byProject: Object.fromEntries(listed.map((name) => [name, { issues: [], prs: [], matches: [] }])), budget: { checked: listed.length }, gaps: [] };
+			},
+			runAgentStage: async (args) => {
+				if (args.stage === "verdict") {writeFileSync(join(args.runDir, "verdict.json"), JSON.stringify({ rows: [] }));}
+				return { ok: true, exitCode: 0, logPath: join(args.runDir, `${args.stage}.log`) };
+			},
+		},
+	});
+	const code = await main(["discover", "--slug", "strong"], deps);
+	assert.equal(code, 0);
+	assert.deepEqual(listed, ["beta", "gamma", "alpha"], "the strong-signal projects are looked up first, then the bottom N; a bare exact pin is no reason");
+	const verdictCall = calls.runAgentStage.find((c) => c.stage === "verdict");
+	assert.ok(verdictCall, "the verdict stage runs although no project has an upstream match");
+	assert.match(verdictCall.prompt, /beta/);
+	assert.match(verdictCall.prompt, /gamma/);
+	assert.doesNotMatch(verdictCall.prompt, /\bdelta\b/);
+});
+
+for (const [label, argv] of [["no terminal", []], ["--headless", ["--headless"]]]) {
+	test(`discover with ${label} and no --build ends after the verdict and starts no build stage`, async () => {
+		const runsDir = mkdtempSync(join(tmpdir(), "osstrich-cli-nobuild-"));
+		const { deps, calls, stdout } = makeCodePhaseDeps({
+			runsDir,
+			overrides: {
+				isTTY: false,
+				runAgentStage: async (args) => {
+					if (args.stage === "verdict") {writeFundedVerdict(args.runDir);}
+					return { ok: true, exitCode: 0, logPath: join(args.runDir, `${args.stage}.log`) };
+				},
+			},
+		});
+		const code = await main(["discover", "--slug", "nobuild", ...argv], deps);
+		assert.equal(code, 0);
+		assert.deepEqual(calls.runAgentStage.map((c) => c.stage), ["verdict"]);
+		assert.match(stdout.text, /verdict\.md/);
+		assert.match(stdout.text, /--build/);
+	});
+}

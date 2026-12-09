@@ -262,3 +262,9 @@ test('saveConfig raises the same named error on malformed existing JSON', () => 
     },
   );
 });
+
+test('loadConfig reads workaroundNotes, and defaults it to an empty list', () => {
+  assert.deepEqual(loadConfig({ repoRoot, fs: createFakeFs(), env: {}, homedir }).workaroundNotes, []);
+  const fs = createFakeFs({ '/repo/.osstrich.json': JSON.stringify({ workaroundNotes: ['notes/QUIRKS_*.md'] }) });
+  assert.deepEqual(loadConfig({ repoRoot, fs, env: {}, homedir }).workaroundNotes, ['notes/QUIRKS_*.md']);
+});
