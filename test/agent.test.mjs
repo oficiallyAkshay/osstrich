@@ -123,6 +123,7 @@ test('a failing stage retries once, then records "failed" and appends errors.jso
     runDir,
     exec,
     timeoutMs: 5000,
+    retryBackoffMs: 1,
   });
 
   assert.equal(result.ok, false);
@@ -166,7 +167,7 @@ test('errorMessage prefers .shortMessage (the real execa error shape) over .mess
     throw error;
   };
 
-  const result = await runAgentStage({ stage: 'shortmsg', prompt: 'p', cwd: runDir, command: 'aider', model: null, env: {}, runDir, exec, timeoutMs: 5000 });
+  const result = await runAgentStage({ stage: 'shortmsg', prompt: 'p', cwd: runDir, command: 'aider', model: null, env: {}, runDir, exec, timeoutMs: 5000, retryBackoffMs: 1 });
 
   assert.equal(result.ok, false);
   const status = readStatus(runDir);
@@ -186,7 +187,7 @@ test('an Error with neither .shortMessage nor a real .message falls back to Stri
     throw error;
   };
 
-  const result = await runAgentStage({ stage: 'emptymessage', prompt: 'p', cwd: runDir, command: 'aider', model: null, env: {}, runDir, exec, timeoutMs: 5000 });
+  const result = await runAgentStage({ stage: 'emptymessage', prompt: 'p', cwd: runDir, command: 'aider', model: null, env: {}, runDir, exec, timeoutMs: 5000, retryBackoffMs: 1 });
 
   assert.equal(result.ok, false);
   assert.equal(result.exitCode, 1);
@@ -203,7 +204,7 @@ test('a thrown error that already carries a real .exitCode (the real execa shape
     throw error;
   };
 
-  const result = await runAgentStage({ stage: 'realexitcode', prompt: 'p', cwd: runDir, command: 'aider', model: null, env: {}, runDir, exec, timeoutMs: 5000 });
+  const result = await runAgentStage({ stage: 'realexitcode', prompt: 'p', cwd: runDir, command: 'aider', model: null, env: {}, runDir, exec, timeoutMs: 5000, retryBackoffMs: 1 });
 
   assert.equal(result.ok, false);
   assert.equal(result.exitCode, 17);
@@ -247,6 +248,7 @@ test('a hung stage times out per attempt and gives up after one retry', async ()
     runDir,
     exec,
     timeoutMs: 50,
+    retryBackoffMs: 1,
   });
 
   assert.equal(result.ok, false);
