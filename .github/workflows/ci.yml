@@ -76,6 +76,42 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: npm ci
+      # Building the hook environments is most of this job's time, and they
+      # only change when .pre-commit-config.yaml does, so the cache is keyed
+      # on that file and a bump rebuilds it once. actions/cache saves on any
+      # successful run, so a push to main warms it as well as a pull request.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-${{ runner.os }}-${{ hashFiles('.pre-commit-config.yaml') }}
+      # The same hooks contributors run locally (.pre-commit-config.yaml), so
+      # CI and the pre-commit config cannot drift — a change to how the
+      # eslint or gitleaks hook is invoked only has to be made once. pipx
+      # ships preinstalled on the runner image, so this needs no extra setup
+      # step for a repo with no other Python use. gitleaks's own pre-commit
+      # hook only sees staged files, which is nothing on a fresh checkout, so
+      # SKIP spares CI building its environment for a scan of nothing; the
+      # secrets job below scans the full history instead.
+      - run: pipx run pre-commit run --all-files --show-diff-on-failure
+        env:
+          SKIP: gitleaks
+
+  # pinact and the full-history secrets scan need neither Node nor the hook
+  # environments, so they run as their own job, in parallel with lint and
+  # test, rather than queueing behind pre-commit.
+  pins-and-secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
       # gitleaks reads pull request metadata to report what it finds.
       pull-requests: read
     steps:
@@ -84,21 +120,6 @@ jobs:
           # gitleaks scans the whole history below, not just the working tree.
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-      - run: npm ci
-      # The same hooks contributors run locally (.pre-commit-config.yaml), so
-      # CI and the pre-commit config cannot drift — a change to how the
-      # eslint or gitleaks hook is invoked only has to be made once. pipx
-      # ships preinstalled on the runner image, so this needs no extra setup
-      # step for a repo with no other Python use. gitleaks's own pre-commit
-      # hook only sees staged files, which is nothing on a fresh checkout, so
-      # SKIP spares CI building its environment for a scan of nothing; the
-      # secrets scan step below covers the full history instead.
-      - run: pipx run pre-commit run --all-files --show-diff-on-failure
-        env:
-          SKIP: gitleaks
 
       # pinact has no pre-commit hook of its own to pin to, so it runs as its
       # own step: every `uses:` must be a full commit SHA, and that SHA must
@@ -120,7 +141,7 @@ jobs:
   # run whatever the matrix does, and fails unless every job it needs
   # actually succeeded.
   ci:
-    needs: [test, lint]
+    needs: [test, lint, pins-and-secrets]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
