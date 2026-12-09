@@ -67,8 +67,9 @@ A merge never cuts a release. A release is cut on purpose, by pushing a version 
 | --- | --- | --- |
 | test suite with coverage | `test`, on Node 22 and 24 | yes |
 | coverage upload | `test`, Node 24 only | no |
-| pre-commit hooks (eslint, actionlint, zizmor; the gitleaks hook is skipped in CI, as it sees only staged files) and pinact | `lint` | yes |
-| secrets scan over the whole history (gitleaks-action, not a pre-commit hook here since it needs history a hook never sees) | `lint` | yes |
+| pre-commit hooks (eslint, actionlint, zizmor; the gitleaks hook is skipped in CI, as it sees only staged files) | `lint` | yes |
+| pinact (every action pinned to the commit its version comment names) | `pins-and-secrets` | yes |
+| secrets scan over the whole history (gitleaks-action, not a pre-commit hook here since it needs history a hook never sees) | `pins-and-secrets` | yes |
 | gate | `ci` | yes |
 | README, CONTRIBUTING and docs check, every count badge run and verified | `readme check`, push to main, pull request and weekly | no |
 | dependency review of manifest changes | `dependency-review`, pull requests only | no |
