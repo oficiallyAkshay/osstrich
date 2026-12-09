@@ -23,7 +23,7 @@ Commands:
   env list                         show which env vars osstrich reads (never values)
   env set <NAME> [value]           set one env var (via dotenvx when detected)
   status [--run <id>]              show the phases of a run
-  discover [--headless|--table]    rank upstream contribution candidates
+  discover [--table|--build]       judge upstream candidates; --build builds
   build [<owner/repo#n|url>]       run one contribution to a merged PR
   scrub                            check a draft for personal/internal info
   recheck                          re-verify a previously tracked contribution
