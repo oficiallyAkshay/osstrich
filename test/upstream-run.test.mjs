@@ -1641,6 +1641,30 @@ test("build: without a target, a row marked done with no build notes is offered 
 	ok("only beta, the row without notes, is built", calls.runAgentStage.map((c) => c.stage).join(",") === "build-beta", JSON.stringify(calls.runAgentStage.map((c) => c.stage)));
 });
 
+test("build: without a target, a row whose notes say prs_opened 0 with no migration is offered again", async () => {
+	const runsDir = mkdtempSync(join(tmpdir(), "osstrich-cli-buildwaitsgo-"));
+	const { dir } = openRun({ runsDir, slug: "priordiscover", fs: nodeFs });
+	writeFundedVerdict(dir);
+	markPhase(dir, { stage: "build-alpha", state: "done" }, { fs: nodeFs });
+	writeFileSync(join(dir, "build-alpha.md"), "prs_opened: 0\nWaiting for a green-light on the plan.\n");
+	const { deps, calls } = makeCodePhaseDeps({ runsDir });
+	const code = await main(["build"], deps);
+	ok("the build exits 0", code === 0, deps.stderr.text);
+	ok("alpha, whose notes wait for a go, is built again", calls.runAgentStage.map((c) => c.stage).join(",") === "build-alpha", JSON.stringify(calls.runAgentStage.map((c) => c.stage)));
+});
+
+test("build: without a target, a row whose notes record a finished migration counts as built", async () => {
+	const runsDir = mkdtempSync(join(tmpdir(), "osstrich-cli-buildmigrated-"));
+	const { dir } = openRun({ runsDir, slug: "priordiscover", fs: nodeFs });
+	writeFundedVerdict(dir);
+	markPhase(dir, { stage: "build-alpha", state: "done" }, { fs: nodeFs });
+	writeFileSync(join(dir, "build-alpha.md"), "prs_opened: 0\nmigrated: yes\n");
+	const { deps, calls } = makeCodePhaseDeps({ runsDir });
+	const code = await main(["build"], deps);
+	ok("the build exits 0", code === 0, deps.stderr.text);
+	ok("only beta is built; the migrated alpha is done", calls.runAgentStage.map((c) => c.stage).join(",") === "build-beta", JSON.stringify(calls.runAgentStage.map((c) => c.stage)));
+});
+
 test("discover --resume: a valid verdict.json skips the verdict stage, and only the row without build notes is built", async () => {
 	const runsDir = mkdtempSync(join(tmpdir(), "osstrich-cli-resumeverdict-"));
 	const { deps: firstDeps } = makeCodePhaseDeps({ runsDir });
@@ -2177,3 +2201,20 @@ for (const [label, argv] of [["no terminal", []], ["--headless", ["--headless"]]
 		assert.match(stdout.text, /--build/);
 	});
 }
+
+test("discover --bottom and record count flags refuse a value that is not a number with usage text and exit 2", async () => {
+	const runsDir = mkdtempSync(join(tmpdir(), "osstrich-cli-notnumber-"));
+	const { deps, calls, stdout } = makeCodePhaseDeps({ runsDir });
+	const discoverCode = await main(["discover", "--bottom", "abc", "--table"], deps);
+	ok("discover --bottom abc exits 2", discoverCode === 2, String(discoverCode));
+	ok("discover --bottom abc prints the usage text", stdout.text.includes("usage: osstrich"), stdout.text);
+	ok("discover --bottom abc opens no run", readdirSync(runsDir).length === 0, readdirSync(runsDir).join(","));
+
+	const { dir } = openRun({ runsDir, slug: "recordnan", fs: nodeFs });
+	const { deps: recordDeps, stdout: recordStdout } = makeCodePhaseDeps({ runsDir });
+	const recordCode = await main(["record", "--dir", dir, "--prs_opened", "two"], recordDeps);
+	ok("record --prs_opened two exits 2", recordCode === 2, String(recordCode));
+	ok("record --prs_opened two prints the usage text", recordStdout.text.includes("usage: osstrich"), recordStdout.text);
+	ok("record --prs_opened two writes no run record", !existsSync(join(dir, "run-record.jsonl")));
+	ok("no agent stage ran", calls.runAgentStage.length === 0);
+});
