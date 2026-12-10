@@ -52,7 +52,7 @@
  * Exits 0 on all-pass, 1 on any failure.
  */
 
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { collectInventory } from "../lib/inventory.mjs";
@@ -86,6 +86,10 @@ function scopedFs(root) {
 		readdirSync: (p, opts) => {
 			assertScoped(p);
 			return readdirSync(p, opts);
+		},
+		statSync: (p) => {
+			assertScoped(p);
+			return statSync(p);
 		},
 	};
 }
@@ -474,6 +478,44 @@ test("collectInventory: maxFileBytes skips an oversized content-scan target, wit
 			JSON.stringify(result.gaps),
 		);
 	}
+});
+
+test("collectInventory: a file over maxFileBytes is skipped by its size, never read", async () => {
+	const repoRoot = mkdtempSync(path.join(tmpRoot, "sizecheck-"));
+	mkdirSync(path.join(repoRoot, "scripts"), { recursive: true });
+	writeFileSync(path.join(repoRoot, "scripts/huge.mjs"), `const url = \`https://github.com/acme/tool-huge/${REL}/tag/v1.0.0\`; // ${"x".repeat(300)}\n`);
+	const fs = scopedFs(repoRoot);
+	const reads = [];
+	const readFile = fs.readFileSync;
+	fs.readFileSync = (p, enc) => {
+		reads.push(path.relative(repoRoot, String(p)));
+		return readFile(p, enc);
+	};
+	const neverCalled = async () => {
+		throw new Error("should never be called");
+	};
+	const result = await collectInventory({ repoRoot, fs, exec: neverCalled, fetch: neverCalled, now: () => 0, maxFileBytes: 120 });
+	ok("the oversized file is never read", !reads.includes("scripts/huge.mjs"), JSON.stringify(reads));
+	ok("the skip is a gap", result.gaps.some((g) => g.file === "scripts/huge.mjs" && /maxFileBytes/.test(g.error)), JSON.stringify(result.gaps));
+});
+
+test("collectInventory: action sub-paths of one repository are one project", async () => {
+	const repoRoot = mkdtempSync(path.join(tmpRoot, "subpath-"));
+	mkdirSync(path.join(repoRoot, ".github/workflows"), { recursive: true });
+	const sha = "1234567890abcdef1234567890abcdef12345678";
+	writeFileSync(
+		path.join(repoRoot, ".github/workflows/codeql.yml"),
+		["init", "analyze", "upload-sarif"].map((sub) => `      - uses: github/codeql-action/${sub}@${sha}  # v3.0.0`).join("\n").concat("\n"),
+	);
+	const lowBudget = async () => ({ stdout: JSON.stringify({ resources: { core: { remaining: 0 } } }) });
+	const neverCalled = async () => {
+		throw new Error("should never be called");
+	};
+	const result = await collectInventory({ repoRoot, fs: scopedFs(repoRoot), exec: lowBudget, fetch: neverCalled, now: () => 0 });
+	const actions = result.projects.filter((p) => p.kind === "action");
+	ok("one project for the three sub-paths", actions.length === 1, JSON.stringify(actions));
+	ok("the project is the repository itself", actions[0]?.name === "github/codeql-action" && actions[0]?.repo === "github/codeql-action", JSON.stringify(actions));
+	ok("every uses: line is a source of it", actions[0]?.sources.length === 3, JSON.stringify(actions[0]?.sources));
 });
 
 test("collectInventory: the sparse fixture — a shape found nowhere is not a failure", async () => {
