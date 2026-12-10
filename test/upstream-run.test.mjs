@@ -208,8 +208,8 @@ test("osstrich-upstream: shortlistUpstream over a fake gh", async () => {
 			{ name: "p3", repo: "o/p3" },
 		];
 		const { exec, getRateLimitCalls } = makeExec({ rateLimitRemaining: () => 50, repoResponses: {} });
-		const result = await shortlistUpstream({ projects, inferred: {}, exec, concurrency: 1, minRemaining: 200 });
-		ok("budget.stopped is true when remaining < minRemaining", result.budget.stopped === true);
+		const result = await shortlistUpstream({ projects, inferred: {}, exec, concurrency: 1 });
+		ok("budget.stopped is true when remaining is under the floor", result.budget.stopped === true);
 		ok("nothing was fetched once the budget check failed", result.budget.checked === 0);
 		ok("a gap names the skipped repos", result.gaps.some((g) => g.includes("o/p1") && g.includes("o/p2") && g.includes("o/p3")), JSON.stringify(result.gaps));
 		ok("rate_limit was checked exactly once before stopping", getRateLimitCalls() === 1);
@@ -233,17 +233,26 @@ test("osstrich-upstream: shortlistUpstream over a fake gh", async () => {
 		ok("no rate_limit check when there is nothing to fetch", getRateLimitCalls() === 0);
 	}
 
-	// ── rate_limit probe itself throws => budget unknown, proceed anyway ────
+	// ── rate_limit probe itself throws => budget unknown, stop (shared rule) ─
 	{
 		const projects = [{ name: "delta", repo: "o/delta" }];
 		const exec = async (_cmd, args) => {
 			if (args[0] === "api" && args[1] === "rate_limit") {throw new Error("gh not authenticated");}
 			return { stdout: listPage(listCall(args).kind, [{ number: 1, title: "hello", updatedAt: "2026-01-01", comments: { totalCount: 0 }, url: "https://github.com/o/delta/issues/1" }]) };
 		};
-		const result = await shortlistUpstream({ projects, inferred: {}, exec, minRemaining: 200 });
-		ok("a throwing rate_limit probe never stops the phase", result.budget.stopped === false);
+		const result = await shortlistUpstream({ projects, inferred: {}, exec });
+		ok("a throwing rate_limit probe stops the phase, as in inventory and recheck", result.budget.stopped === true);
 		ok("remainingAtStart stays null when the probe never succeeds", result.budget.remainingAtStart === null);
-		ok("the repo was still fetched despite the unknown budget", result.byProject.delta.issues.length === 1);
+		ok("the repo is not fetched on an unknown budget", result.byProject.delta === undefined);
+		ok("a gap names the unknown budget and the skipped repo", result.gaps.some((g) => g.includes("unknown") && g.includes("o/delta")), JSON.stringify(result.gaps));
+	}
+
+	// ── a rate_limit reading that parses but carries no numeric remaining ───
+	{
+		const { exec } = makeExec({ rateLimitRemaining: () => "none", repoResponses: {} });
+		const result = await shortlistUpstream({ projects: [{ name: "theta", repo: "o/theta" }], inferred: {}, exec });
+		ok("a resources.core.remaining that isn't a number reads as unknown budget, never throws", result.budget.remainingAtStart === null);
+		ok("the phase stops when the budget reading is unusable", result.budget.stopped === true);
 	}
 
 	// ── unparseable `gh issue|pr list` JSON becomes a soft gap, never a throw ─
@@ -268,12 +277,11 @@ test("osstrich-upstream: shortlistUpstream over a fake gh", async () => {
 	}
 
 	// ── a rejection with no .message falls back to the error value itself ──
-	// ── a rate_limit reading that parses but carries no numeric remaining ───
 	// ── a list row whose comments field is neither an array nor a number ───
 	{
 		const projects = [{ name: "eta", repo: "o/eta" }];
 		const exec = async (_cmd, args) => {
-			if (args[0] === "api" && args[1] === "rate_limit") {return { stdout: JSON.stringify({ resources: { core: {} } }) };}
+			if (args[0] === "api" && args[1] === "rate_limit") {return { stdout: JSON.stringify({ resources: { core: { remaining: 5000 } } }) };}
 			if (listCall(args).kind === "issue") {
 				// The empty `.message` (not the constructor argument, to satisfy
 				// unicorn/error-message) is the point of this fixture: it forces
@@ -288,8 +296,6 @@ test("osstrich-upstream: shortlistUpstream over a fake gh", async () => {
 			return { stdout: listPage("pr", [{ number: 7, title: "a pr with no comments field at all", updatedAt: "2026-01-01", url: "https://github.com/o/eta/pr/7" }]) };
 		};
 		const result = await shortlistUpstream({ projects, inferred: {}, exec });
-		ok("a resources.core.remaining that isn't a number reads as unknown budget, never throws", result.budget.remainingAtStart === null);
-		ok("the phase still proceeds when the budget reading is unusable", result.budget.stopped === false);
 		ok(
 			"an empty-message rejection falls back to stringifying the error itself, never 'undefined'",
 			result.gaps.some((g) => g.includes("gh issue list failed for o/eta") && !g.includes("undefined")),
