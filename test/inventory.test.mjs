@@ -518,6 +518,38 @@ test("collectInventory: action sub-paths of one repository are one project", asy
 	ok("every uses: line is a source of it", actions[0]?.sources.length === 3, JSON.stringify(actions[0]?.sources));
 });
 
+test("collectInventory: a workflow file over maxFileBytes is skipped with a ci-actions gap", async () => {
+	const repoRoot = mkdtempSync(path.join(tmpRoot, "bigworkflow-"));
+	mkdirSync(path.join(repoRoot, ".github/workflows"), { recursive: true });
+	writeFileSync(path.join(repoRoot, ".github/workflows/big.yml"), `      - uses: acme/act@v1  # v1.0.0\n# ${"x".repeat(300)}\n`);
+	const lowBudget = async () => ({ stdout: JSON.stringify({ resources: { core: { remaining: 0 } } }) });
+	const neverCalled = async () => {
+		throw new Error("should never be called");
+	};
+	const result = await collectInventory({ repoRoot, fs: scopedFs(repoRoot), exec: lowBudget, fetch: neverCalled, now: () => 0, maxFileBytes: 120 });
+	ok("no action row from the skipped file", !result.projects.some((p) => p.kind === "action"), JSON.stringify(result.projects));
+	ok(
+		"the skip is a ci-actions gap",
+		result.gaps.some((g) => g.source === "ci-actions" && g.file === ".github/workflows/big.yml" && /maxFileBytes/.test(g.error)),
+		JSON.stringify(result.gaps),
+	);
+});
+
+test("collectInventory: a duplicate row with a version fills in a first-seen row that had none", async () => {
+	const repoRoot = mkdtempSync(path.join(tmpRoot, "dedupe-fill-"));
+	writeFileSync(path.join(repoRoot, "a-compose.yml"), "services:\n  db:\n    image: acme/db\n");
+	writeFileSync(path.join(repoRoot, "b-compose.yml"), "services:\n  db:\n    image: acme/db:1.2.3\n");
+	const lowBudget = async () => ({ stdout: JSON.stringify({ resources: { core: { remaining: 0 } } }) });
+	const neverCalled = async () => {
+		throw new Error("should never be called");
+	};
+	const result = await collectInventory({ repoRoot, fs: scopedFs(repoRoot), exec: lowBudget, fetch: neverCalled, now: () => 0 });
+	const images = result.projects.filter((p) => p.kind === "image");
+	ok("one image row", images.length === 1, JSON.stringify(images));
+	ok("the later tag fills the missing version", images[0]?.ours === "1.2.3", JSON.stringify(images));
+	ok("no drift gap for a null first value", !result.gaps.some((g) => /drift/.test(g.error)), JSON.stringify(result.gaps));
+});
+
 test("collectInventory: the sparse fixture — a shape found nowhere is not a failure", async () => {
 	{
 		const repoRoot = mkdtempSync(path.join(tmpRoot, "sparse-"));
