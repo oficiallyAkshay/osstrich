@@ -39,6 +39,7 @@ import assert from "node:assert/strict";
 import { finishRun, newestRun, openRun, writePartial } from "../lib/run.mjs";
 import { shortlistUpstream, deriveRepoStopwords } from "../lib/upstream.mjs";
 import { markPhase } from "../lib/status.mjs";
+import { run as statusRun } from "../lib/commands/status.mjs";
 import { runAgentStage } from "../lib/agent.mjs";
 import { main, defaultDeps } from "../lib/cli-core.mjs";
 import { loadEnv } from "../lib/env.mjs";
@@ -963,6 +964,42 @@ test("build without a target orders runs by started_at and skips a newer run wit
 	ok("build runs in attempt 10's directory", calls.runAgentStage[0]?.runDir === join(runsDir, "2026-09-07-discover-attempt-10"));
 });
 
+test("build with no target, discover --resume and status each read only the current repository's runs", async () => {
+	const homedir = mkdtempSync(join(tmpdir(), "osstrich-cli-two-repos-home-"));
+	const repoA = mkdtempSync(join(tmpdir(), "osstrich-cli-two-repos-a-"));
+	const repoB = mkdtempSync(join(tmpdir(), "osstrich-cli-two-repos-b-"));
+	const runsDirOf = async (cwd) => {
+		const { runsDir } = await defaultDeps({ cwd, fs: nodeFs, env: {}, homedir, exec: async () => ({ stdout: "{}" }) });
+		return runsDir;
+	};
+	const runsDirA = await runsDirOf(repoA);
+	const runsDirB = await runsDirOf(repoB);
+	const row = (name) => ({ name, repo: `o/${name}`, ruling: "fund", item: `https://github.com/o/${name}/issues/1`, need: "n", evidence: ["patch"], gate: "upstream", combinedRank: 1 });
+	const makeRun = (runsDir, name, startedAt, funded, phase) => {
+		const dir = join(runsDir, name);
+		mkdirSync(dir, { recursive: true });
+		writeFileSync(join(dir, "progress.json"), JSON.stringify({ started_at: startedAt }));
+		writeFileSync(join(dir, "verdict.json"), JSON.stringify({ rows: [row(funded)] }));
+		markPhase(dir, phase, { fs: nodeFs });
+		return dir;
+	};
+	const mine = makeRun(runsDirA, "2026-12-01-discover-attempt-1", "2026-12-01T00:00:00.000Z", "mine", { stage: "inventory", state: "done", attempts: 1 });
+	const theirs = makeRun(runsDirB, "2026-12-02-discover-attempt-1", "2026-12-02T00:00:00.000Z", "theirs", { stage: "inventory", state: "failed", attempts: 2, error: "other-repo" });
+
+	const { deps: buildDeps, calls: buildCalls } = makeCodePhaseDeps({ runsDir: runsDirA });
+	ok("build exits 0", (await main(["build"], buildDeps)) === 0);
+	ok("build with no target builds this repository's funded row", buildCalls.runAgentStage[0]?.stage === "build-mine", JSON.stringify(buildCalls.runAgentStage.map((c) => c.stage)));
+
+	const { deps: resumeDeps } = makeCodePhaseDeps({ runsDir: runsDirA });
+	ok("discover --resume exits 0", (await main(["discover", "--resume"], resumeDeps)) === 0);
+	ok("discover --resume resumes this repository's run", existsSync(join(mine, "inventory.json")));
+	ok("discover --resume leaves the other repository's run alone", !existsSync(join(theirs, "inventory.json")));
+
+	const stdout = createSink();
+	ok("status exits 0", (await statusRun([], { fs: nodeFs, env: {}, stdout, stderr: createSink(), homedir, cwd: repoA })) === 0);
+	ok("status shows this repository's run", /inventory done attempts=1/.test(stdout.text) && !stdout.text.includes("other-repo"), stdout.text);
+});
+
 test("the stopword walk of the repository runs only in the upstream phase", async () => {
 	const repoRoot = mkdtempSync(join(tmpdir(), "osstrich-cli-stopwords-"));
 	const homedir = mkdtempSync(join(tmpdir(), "osstrich-cli-stopwords-home-"));
@@ -1862,7 +1899,7 @@ test("defaultDeps(): real wiring exposes every contract key this CLI needs", asy
 		requiredKeys.every((k) => Object.hasOwn(deps, k)),
 		Object.keys(deps).join(","),
 	);
-	ok("defaultDeps().runsDir defaults under the given homedir (~/.osstrich)", deps.runsDir === join(homedir, ".osstrich"), deps.runsDir);
+	ok("defaultDeps().runsDir defaults to this repository's folder under the given homedir (~/.osstrich)", deps.runsDir.startsWith(join(homedir, ".osstrich", `${basename(repoRoot)}-`)), deps.runsDir);
 	ok("defaultDeps().repoRoot is the given cwd", deps.repoRoot === repoRoot);
 	ok("defaultDeps().agentCommand is null with no .osstrich.json and no env override", deps.agentCommand === null);
 	ok("defaultDeps().onRunEnd is null with no hook configured", deps.onRunEnd === null);
