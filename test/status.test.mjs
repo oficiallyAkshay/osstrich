@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { readStatus, writeStatus, markPhase } from '../lib/status.mjs';
 import { run as statusRun } from '../lib/commands/status.mjs';
+import { loadConfig } from '../lib/config.mjs';
 import { createFakeFs } from './helpers/fake-fs.mjs';
 import { createSink } from './helpers/fake-io.mjs';
 
@@ -47,6 +48,8 @@ test('markPhase: an existing status.json with no .phases field at all (an older/
 
 const repoRoot = '/repo';
 const homedir = '/home/tester';
+// This repository's runs folder under the default state dir.
+const runs = loadConfig({ repoRoot, fs: createFakeFs(), env: {}, homedir }).runsDir;
 
 function baseDeps(overrides = {}) {
   return {
@@ -70,18 +73,18 @@ test('status exits 2 when no run exists at all', async () => {
 
 test('status defaults to the run that started last and prints one line per phase', async () => {
   const fs = createFakeFs({
-    '/home/tester/.osstrich/2026-01-01-old/progress.json': JSON.stringify({ started_at: '2026-01-01T00:00:00.000Z' }),
-    '/home/tester/.osstrich/2026-01-02-new/progress.json': JSON.stringify({ started_at: '2026-01-02T00:00:00.000Z' }),
+    [`${runs}/2026-01-01-old/progress.json`]: JSON.stringify({ started_at: '2026-01-01T00:00:00.000Z' }),
+    [`${runs}/2026-01-02-new/progress.json`]: JSON.stringify({ started_at: '2026-01-02T00:00:00.000Z' }),
   });
   writeStatus(
-    '/home/tester/.osstrich/2026-01-02-new',
+    `${runs}/2026-01-02-new`,
     { phases: [{ stage: 'inventory', state: 'failed', attempts: 2, error: 'boom' }] },
     { fs },
   );
   // The older run's status file changes last: a later stage inside an
   // older run never makes it the newest run.
   writeStatus(
-    '/home/tester/.osstrich/2026-01-01-old',
+    `${runs}/2026-01-01-old`,
     { phases: [{ stage: 'inventory', state: 'done', attempts: 1 }] },
     { fs },
   );
@@ -121,12 +124,12 @@ test('status: a run listed after the newest, with an earlier started_at, never r
 test('status --run <id> reads that specific run, even if not newest', async () => {
   const fs = createFakeFs();
   writeStatus(
-    '/home/tester/.osstrich/2026-01-01-old',
+    `${runs}/2026-01-01-old`,
     { phases: [{ stage: 'inventory', state: 'done', attempts: 1 }] },
     { fs },
   );
   writeStatus(
-    '/home/tester/.osstrich/2026-01-02-new',
+    `${runs}/2026-01-02-new`,
     { phases: [{ stage: 'inventory', state: 'failed', attempts: 2, error: 'boom' }] },
     { fs },
   );
@@ -150,7 +153,7 @@ test('status --run <id> exits 2 when that run does not exist', async () => {
 
 for (const flag of ['--bogus', '--help', '-h']) {
   test(`status ${flag} prints the usage text and exits 2 instead of reading a run`, async () => {
-    const fs = createFakeFs({ '/home/tester/.osstrich/run-1/status.json': JSON.stringify({ phases: [{ stage: 'inventory', state: 'done', attempts: 1 }] }) });
+    const fs = createFakeFs({ [`${runs}/run-1/status.json`]: JSON.stringify({ phases: [{ stage: 'inventory', state: 'done', attempts: 1 }] }) });
     const stdout = createSink();
     const stderr = createSink();
     const code = await statusRun([flag], baseDeps({ fs, stdout, stderr }));
@@ -161,7 +164,7 @@ for (const flag of ['--bogus', '--help', '-h']) {
 }
 
 test('status: a status.json with no .phases field at all prints nothing, never throws', async () => {
-  const fs = createFakeFs({ '/home/tester/.osstrich/run-1/status.json': JSON.stringify({ updatedAt: '2026-01-01T00:00:00.000Z' }) });
+  const fs = createFakeFs({ [`${runs}/run-1/status.json`]: JSON.stringify({ updatedAt: '2026-01-01T00:00:00.000Z' }) });
   const stdout = createSink();
   const deps = baseDeps({ fs, stdout });
   const code = await statusRun(['--run', 'run-1'], deps);
