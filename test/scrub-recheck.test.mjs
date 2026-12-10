@@ -24,7 +24,8 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
-import { RATE_LIMIT_FLOOR, RECHECK_CONCURRENCY, extractClaims, recheckClaims } from "../lib/recheck.mjs";
+import { GH_RATE_LIMIT_FLOOR as RATE_LIMIT_FLOOR } from "../lib/fs.mjs";
+import { RECHECK_CONCURRENCY, extractClaims, recheckClaims } from "../lib/recheck.mjs";
 import { resolveGitleaksBin, scrubPaths, scrubText } from "../lib/scrub.mjs";
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
