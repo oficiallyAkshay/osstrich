@@ -52,7 +52,7 @@
  * Exits 0 on all-pass, 1 on any failure.
  */
 
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { collectInventory } from "../lib/inventory.mjs";
@@ -86,6 +86,10 @@ function scopedFs(root) {
 		readdirSync: (p, opts) => {
 			assertScoped(p);
 			return readdirSync(p, opts);
+		},
+		statSync: (p) => {
+			assertScoped(p);
+			return statSync(p);
 		},
 	};
 }
@@ -474,6 +478,76 @@ test("collectInventory: maxFileBytes skips an oversized content-scan target, wit
 			JSON.stringify(result.gaps),
 		);
 	}
+});
+
+test("collectInventory: a file over maxFileBytes is skipped by its size, never read", async () => {
+	const repoRoot = mkdtempSync(path.join(tmpRoot, "sizecheck-"));
+	mkdirSync(path.join(repoRoot, "scripts"), { recursive: true });
+	writeFileSync(path.join(repoRoot, "scripts/huge.mjs"), `const url = \`https://github.com/acme/tool-huge/${REL}/tag/v1.0.0\`; // ${"x".repeat(300)}\n`);
+	const fs = scopedFs(repoRoot);
+	const reads = [];
+	const readFile = fs.readFileSync;
+	fs.readFileSync = (p, enc) => {
+		reads.push(path.relative(repoRoot, String(p)));
+		return readFile(p, enc);
+	};
+	const neverCalled = async () => {
+		throw new Error("should never be called");
+	};
+	const result = await collectInventory({ repoRoot, fs, exec: neverCalled, fetch: neverCalled, now: () => 0, maxFileBytes: 120 });
+	ok("the oversized file is never read", !reads.includes("scripts/huge.mjs"), JSON.stringify(reads));
+	ok("the skip is a gap", result.gaps.some((g) => g.file === "scripts/huge.mjs" && /maxFileBytes/.test(g.error)), JSON.stringify(result.gaps));
+});
+
+test("collectInventory: action sub-paths of one repository are one project", async () => {
+	const repoRoot = mkdtempSync(path.join(tmpRoot, "subpath-"));
+	mkdirSync(path.join(repoRoot, ".github/workflows"), { recursive: true });
+	const sha = "1234567890abcdef1234567890abcdef12345678";
+	writeFileSync(
+		path.join(repoRoot, ".github/workflows/codeql.yml"),
+		["init", "analyze", "upload-sarif"].map((sub) => `      - uses: github/codeql-action/${sub}@${sha}  # v3.0.0`).join("\n").concat("\n"),
+	);
+	const lowBudget = async () => ({ stdout: JSON.stringify({ resources: { core: { remaining: 0 } } }) });
+	const neverCalled = async () => {
+		throw new Error("should never be called");
+	};
+	const result = await collectInventory({ repoRoot, fs: scopedFs(repoRoot), exec: lowBudget, fetch: neverCalled, now: () => 0 });
+	const actions = result.projects.filter((p) => p.kind === "action");
+	ok("one project for the three sub-paths", actions.length === 1, JSON.stringify(actions));
+	ok("the project is the repository itself", actions[0]?.name === "github/codeql-action" && actions[0]?.repo === "github/codeql-action", JSON.stringify(actions));
+	ok("every uses: line is a source of it", actions[0]?.sources.length === 3, JSON.stringify(actions[0]?.sources));
+});
+
+test("collectInventory: a workflow file over maxFileBytes is skipped with a ci-actions gap", async () => {
+	const repoRoot = mkdtempSync(path.join(tmpRoot, "bigworkflow-"));
+	mkdirSync(path.join(repoRoot, ".github/workflows"), { recursive: true });
+	writeFileSync(path.join(repoRoot, ".github/workflows/big.yml"), `      - uses: acme/act@v1  # v1.0.0\n# ${"x".repeat(300)}\n`);
+	const lowBudget = async () => ({ stdout: JSON.stringify({ resources: { core: { remaining: 0 } } }) });
+	const neverCalled = async () => {
+		throw new Error("should never be called");
+	};
+	const result = await collectInventory({ repoRoot, fs: scopedFs(repoRoot), exec: lowBudget, fetch: neverCalled, now: () => 0, maxFileBytes: 120 });
+	ok("no action row from the skipped file", result.projects.every((p) => p.kind !== "action"), JSON.stringify(result.projects));
+	ok(
+		"the skip is a ci-actions gap",
+		result.gaps.some((g) => g.source === "ci-actions" && g.file === ".github/workflows/big.yml" && /maxFileBytes/.test(g.error)),
+		JSON.stringify(result.gaps),
+	);
+});
+
+test("collectInventory: a duplicate row with a version fills in a first-seen row that had none", async () => {
+	const repoRoot = mkdtempSync(path.join(tmpRoot, "dedupe-fill-"));
+	writeFileSync(path.join(repoRoot, "a-compose.yml"), "services:\n  db:\n    image: acme/db\n");
+	writeFileSync(path.join(repoRoot, "b-compose.yml"), "services:\n  db:\n    image: acme/db:1.2.3\n");
+	const lowBudget = async () => ({ stdout: JSON.stringify({ resources: { core: { remaining: 0 } } }) });
+	const neverCalled = async () => {
+		throw new Error("should never be called");
+	};
+	const result = await collectInventory({ repoRoot, fs: scopedFs(repoRoot), exec: lowBudget, fetch: neverCalled, now: () => 0 });
+	const images = result.projects.filter((p) => p.kind === "image");
+	ok("one image row", images.length === 1, JSON.stringify(images));
+	ok("the later tag fills the missing version", images[0]?.ours === "1.2.3", JSON.stringify(images));
+	ok("no drift gap for a null first value", result.gaps.every((g) => !/drift/.test(g.error)), JSON.stringify(result.gaps));
 });
 
 test("collectInventory: the sparse fixture — a shape found nowhere is not a failure", async () => {
@@ -1534,4 +1608,32 @@ test("collectInventory: a score like 40/40 or a date range like 2026-09-20/21 is
 	ok("no row names my_notes/today, an owner GitHub refuses", !repos.includes("my_notes/today"), JSON.stringify(repos));
 	ok("no row names 2026-09-20/21 as its repository", !repos.includes("2026-09-20/21"), JSON.stringify(repos));
 	ok("the item that also names acme/widget still yields acme/widget", repos.includes("acme/widget"), JSON.stringify(repos));
+});
+
+test("collectInventory: a duplicate host row with a repo fills in a first-seen row that had none", async () => {
+	const repoRoot = mkdtempSync(path.join(tmpRoot, "dedupe-repo-"));
+	writeFileSync(
+		path.join(repoRoot, "hosts.md"),
+		["| name | repo | how | where | notes |", "| --- | --- | --- | --- | --- |", "| tool-h |  | brew | cli | a |", "| tool-h | acme/tool-h | brew | cli | b |", ""].join("\n"),
+	);
+	const lowBudget = async () => ({ stdout: JSON.stringify({ resources: { core: { remaining: 0 } } }) });
+	const neverCalled = async () => {
+		throw new Error("should never be called");
+	};
+	const result = await collectInventory({ repoRoot, fs: scopedFs(repoRoot), exec: lowBudget, fetch: neverCalled, now: () => 0, hostsFile: "hosts.md" });
+	const hosts = result.projects.filter((p) => p.kind === "host");
+	ok("one host row", hosts.length === 1, JSON.stringify(hosts));
+	ok("the later repo fills the missing one", hosts[0]?.repo === "acme/tool-h", JSON.stringify(hosts));
+});
+
+test("collectInventory: a vendored copy from a repository sub-path is named by its last path part", async () => {
+	const repoRoot = mkdtempSync(path.join(tmpRoot, "vendored-subpath-"));
+	writeFileSync(path.join(repoRoot, "tool-e.mjs"), "// Vendored from github.com/acme/mono/packages/tool-e @ v1.0.0 (2026-01-01)\nexport const e = 1;\n");
+	const neverCalled = async () => {
+		throw new Error("should never be called");
+	};
+	const lowBudget = async () => ({ stdout: JSON.stringify({ resources: { core: { remaining: 0 } } }) });
+	const result = await collectInventory({ repoRoot, fs: scopedFs(repoRoot), exec: lowBudget, fetch: neverCalled, now: () => 0 });
+	const skills = result.projects.filter((p) => p.kind === "skill");
+	ok("one skill row named tool-e", skills.length === 1 && skills[0].name === "tool-e", JSON.stringify(skills));
 });
