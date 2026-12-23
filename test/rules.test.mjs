@@ -6,6 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkAnswer, guideLinks, lastJsonObject, readRules } from '../lib/rules.mjs';
@@ -263,6 +264,15 @@ test('rules: the answer is the last JSON object of the output, in prose or a cod
   assert.deepEqual(lastJsonObject('a {"x": "}"} b {"y": 2'), { x: '}' });
   assert.equal(lastJsonObject('no object here, only { braces'), null);
   assert.deepEqual(lastJsonObject('{"a":1} {"b":{"c":2}}'), { b: { c: 2 } });
+  assert.deepEqual(lastJsonObject('{"a":1} then {not: json} end'), { a: 1 });
+});
+
+test('rules: an error that is not an osstrich error passes through unchanged', async () => {
+  const fixture = load('tldraw');
+  const boom = new TypeError('stage crashed');
+  const tmpdir = fs.mkdtempSync(path.join(os.tmpdir(), 'osstrich-test-'));
+  await assert.rejects(run(fixture, { tmpdir, runAgentStage: async () => { throw boom; } }), (error) => error === boom);
+  fs.rmSync(tmpdir, { recursive: true, force: true });
 });
 
 test('rules: a project with no rule file gets the silence verdict in code, with no agent run', async () => {
