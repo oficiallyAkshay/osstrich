@@ -69,6 +69,8 @@ step, `[human]` a required green light.
 
 ## 2. Build: contribute this one
 
+The rules are read twice: `osstrich rules <owner/repo> --out <runDir>/rules.json` before any code (blocked or issues-only stops the build), and `osstrich rules <owner/repo> --against <runDir>/rules.json` right before the push (exit 2 stops it).
+
 ```
 +------------------------------------------------------------------+
 | THE TARGET                                                  [AI] |
