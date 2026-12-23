@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added: osstrich study test
+
+- `study test <owner/repo> --file <learning file> --from <folder> --out <file> --knowledge-ends <date>` asks whether a learning file predicts decisions after its day, in three tests: merged or rejected for the newest 30 closed pull requests from occasional outsiders (the file must beat no file and the common answer), the 20 outside issues most likely to be taken up (the file's picks must hold more taken-up issues than picks without it), and the share of merged outside pull requests inside the file's stated size range (80 percent or more; the range must leave out a quarter of the record's pull requests).
+- Each item is shown as it was when opened, with no comment, label, state or result, and no size or file list that includes commits pushed after opening. Items whose title or body was edited are left out and counted. The model runs with no tools and no web (`claude -p` only), the same prompt with and without the file.
+- The hidden items and their answers are written to `--out` with a SHA-256 hash before the first question. The report holds the model, every count, every miss, and pass, fail or too small for each test. Fewer than 30 pull requests, 40 issues or 10 merged changes is too small, and a tie is a fail. The command refuses a window that starts inside the model's stated knowledge, a hidden item opened on or before the file's day, and a range of everything. Exit 1 unless all three pass.
+
 ### Added: osstrich study write and study check
 
 - `study write --from <folder> --out <file>` turns a collected record into a learning file with six sections, each lesson a sentence with a confidence (`stated` or `seen`), its sources and the date of the newest. `--issues-only` is for a project that takes no outside pull requests.
