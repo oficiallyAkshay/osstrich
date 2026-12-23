@@ -30,15 +30,15 @@ test('env list never prints a value, only presence', async () => {
   const stdout = createSink();
   const deps = baseDeps({
     stdout,
-    env: { OSSTRICH_STATE_DIR: '/x', GH_TOKEN: SECRET },
+    env: { OSSTRICH_AGENT: 'x', GH_TOKEN: SECRET },
   });
 
   const code = await envRun(['list'], deps);
 
   assert.equal(code, 0);
-  assert.match(stdout.text, /OSSTRICH_STATE_DIR set/);
+  assert.match(stdout.text, /OSSTRICH_AGENT set/);
   assert.match(stdout.text, /OSSTRICH_MODEL unset/);
-  assert.match(stdout.text, /OSSTRICH_AGENT unset/);
+  assert.doesNotMatch(stdout.text, /OSSTRICH_STATE_DIR/);
   assert.match(stdout.text, /GH_TOKEN set/);
   assert.doesNotMatch(stdout.text, /[=]/);
   assert.doesNotMatch(stdout.text, new RegExp(SECRET));
