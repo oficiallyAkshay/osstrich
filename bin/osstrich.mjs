@@ -14,6 +14,7 @@ import * as initCommand from '../lib/commands/init.mjs';
 import * as configCommand from '../lib/commands/config.mjs';
 import * as envCommand from '../lib/commands/env.mjs';
 import * as statusCommand from '../lib/commands/status.mjs';
+import * as studyCommand from '../lib/commands/study.mjs';
 
 export const USAGE = `usage: osstrich <command> [options]
 
@@ -23,6 +24,8 @@ Commands:
   env list                         show which env vars osstrich reads (never values)
   env set <NAME> [value]           set one env var (via dotenvx when detected)
   status --out <path> [--run <id>] show the phases of a run in that folder
+  study collect <owner/repo> --out <folder> [--until <date>] [--limit <n>] [--cited <file>] [--sources <file>]
+                                   save a project's decision record for study (read only)
   discover [--out <path>] [--table|--build]
                                    judge upstream candidates; --build builds
   build [--out <path>] [<owner/repo#n|url>]
@@ -55,6 +58,9 @@ export function buildDeps({ argv = process.argv, env = process.env } = {}) {
     homedir,
     cwd,
     argv,
+    fetch,
+    sleep: (ms) => new Promise((resolve) => { setTimeout(resolve, ms); }),
+    now: Date.now,
   };
 }
 
@@ -77,6 +83,7 @@ export async function main(argv, deps) {
     if (command === 'config') {return await configCommand.run(rest, deps);}
     if (command === 'env') {return await envCommand.run(rest, deps);}
     if (command === 'status') {return await statusCommand.run(rest, deps);}
+    if (command === 'study') {return await studyCommand.run(rest, deps);}
     if (CORE_COMMANDS.has(command)) {return await dispatchCore(command, rest, deps);}
 
     deps.stderr.write(USAGE);
