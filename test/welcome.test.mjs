@@ -6,18 +6,38 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { readWelcome, median, occasionalOutsiders, closedNumbers, MAX_PAGES, PER_PAGE, CAUTION } from '../lib/welcome.mjs';
+import { readWelcome, median, occasionalOutsiders, closedNumbers, MAX_PAGES, PER_PAGE, ANSWER_BATCH, CAUTION } from '../lib/welcome.mjs';
 import { main } from '../lib/cli-core.mjs';
 
 const fixture = JSON.parse(fs.readFileSync(fileURLToPath(new URL('fixtures/welcome/sample.json', import.meta.url)), 'utf8'));
 const NOW = () => Date.parse(fixture.now);
 const DAY = 86_400_000;
 
-function serve({ pulls = fixture.pulls, issues = fixture.issues, comments = fixture.comments, failPage = null, failComments = false, badShape = false } = {}) {
+const asAuthor = (user) => (user ? { login: user.login, type: user.type ?? 'User' } : null);
+const asEvent = (event) => ({ author: asAuthor(event.user), authorAssociation: event.author_association, createdAt: event.created_at ?? event.submitted_at, submittedAt: event.submitted_at });
+
+function graphqlNode(comments, number) {
+  const list = (key) => (comments[key] ?? []).map((event) => asEvent(event));
+  const inline = list(`pulls/${number}/comments`);
+  return {
+    comments: { nodes: list(`issues/${number}/comments`) },
+    reviews: { nodes: list(`pulls/${number}/reviews`) },
+    reviewThreads: { nodes: inline.length === 0 ? [] : [{ comments: { nodes: inline } }] },
+  };
+}
+
+function serve({ pulls = fixture.pulls, issues = fixture.issues, comments = fixture.comments, failPage = null, failComments = false, badShape = false, remaining = () => 5000 } = {}) {
   const calls = [];
   const exec = async (_cmd, args) => {
     const [, url] = args;
     calls.push(url);
+    if (url === 'rate_limit') {return { stdout: JSON.stringify({ resources: { core: { remaining: remaining(calls) } } }) };}
+    if (url === 'graphql') {
+      const query = args.find((arg) => arg.startsWith('query='));
+      const numbers = query.matchAll(/p(?<n>\d+): pullRequest/g).map((m) => Number(m.groups.n)).toArray();
+      if (failComments && numbers.includes(4)) {throw Object.assign(new Error('boom'), { exitCode: 1, stdout: '{"message":"Server Error"}' });}
+      return { stdout: JSON.stringify({ data: { repository: Object.fromEntries(numbers.map((n) => [`p${n}`, graphqlNode(comments, n)])) } }) };
+    }
     if (badShape) {return { stdout: '{"message":"x"}' };}
     const [pathPart, query = ''] = url.split('?', 2);
     const params = new URLSearchParams(query);
@@ -31,9 +51,7 @@ function serve({ pulls = fixture.pulls, issues = fixture.issues, comments = fixt
       assert.ok(params.get('since'), 'the issue list is cut at the window start');
       return { stdout: slice(issues) };
     }
-    const key = pathPart.replace(/^repos\/[^/]+\/[^/]+\//, '');
-    if (failComments && key === 'pulls/4/reviews') {throw Object.assign(new Error('boom'), { exitCode: 1, stdout: '{"message":"Server Error"}' });}
-    return { stdout: JSON.stringify(comments[key] ?? []) };
+    throw new Error(`unexpected call ${url}`);
   };
   return { exec, calls };
 }
@@ -82,8 +100,8 @@ function countByHand(data, days) {
   };
   const linked = new Set();
   for (const pr of window) {
-    if (!pr.merged_at) {continue;}
-    const hit = /(?:closes|fixes|resolves)\s+#(?<number>\d+)/i.exec(pr.body ?? '');
+    if (!pr.merged_at || insiderLogin.has(pr.user.login) || perLogin.get(pr.user.login) > 3) {continue;}
+    const hit = /(?:closes|fixes|resolves)\s+(?:o\/r\s*)?#(?<number>\d+)/i.exec(pr.body ?? '');
     if (hit) {linked.add(Number(hit.groups.number));}
   }
   let fixedIssues = 0;
@@ -101,11 +119,11 @@ test('welcome: the command and the separate counter give the same numbers on the
     { closed: result.closed, merged: result.merged, medianDaysToFirstAnswer: result.medianDaysToFirstAnswer, medianDaysToMerge: result.medianDaysToMerge, issuesWithMergedFix: result.issuesWithMergedFix },
     hand,
   );
-  // The recorded numbers themselves: 8 closed, 4 merged, 4 issues fixed.
+  // The recorded numbers themselves: 8 closed, 4 merged, 3 issues fixed by those merges.
   assert.equal(result.closed, 8);
   assert.equal(result.merged, 4);
   assert.equal(result.mergedShare, 0.5);
-  assert.equal(result.issuesWithMergedFix, 4);
+  assert.equal(result.issuesWithMergedFix, 3);
   assert.equal(result.allClosed, 17);
   assert.equal(result.cutOff, false);
   assert.deepEqual(result.cutOffReasons, []);
@@ -136,10 +154,7 @@ test('welcome: a window that is not read whole says so, for a failed page, a fai
 
   const comments = await readWelcome({ repo: fixture.repo, exec: serve({ failComments: true }).exec, now: NOW });
   assert.equal(comments.cutOff, true);
-  assert.match(comments.cutOffReasons.join(','), /first answers of 1 pull requests could not be read/);
-
-  const notList = await readWelcome({ repo: fixture.repo, exec: serve({ comments: { ...fixture.comments, 'issues/17/comments': { message: 'x' } } }).exec, now: NOW });
-  assert.match(notList.cutOffReasons.join(','), /first answers of 1 pull requests/);
+  assert.match(comments.cutOffReasons.join(','), /first answers of 8 pull requests could not be read/);
 
   const endless = Array.from({ length: PER_PAGE * MAX_PAGES + 1 }, (_, index) => ({ ...fixture.pulls[0], number: index, user: { login: `u${index}`, type: 'User' } }));
   const { exec, calls } = serve({ pulls: endless, issues: [], comments: {} });
@@ -192,6 +207,26 @@ test('welcome: median and closing keywords', () => {
     { merged_at: null, body: 'Fixes #4' },
   ]);
   assert.deepEqual([...found].toSorted(), [1, 2, 3]);
+  const foreign = closedNumbers([{ merged_at: 'x', body: 'Fixes other-org/lib#12, fixes O/R#13 and fixes #14' }], 'o/r');
+  assert.deepEqual([...foreign].toSorted(), [13, 14]);
+});
+
+test('welcome: first answers come in batches of one query, and a low rate limit stops the reads and says so', async () => {
+  const many = Array.from({ length: ANSWER_BATCH + 5 }, (_, index) => ({
+    number: 7000 + index, user: { login: `user-${index}`, type: 'User' }, author_association: 'NONE',
+    created_at: '2026-12-01T00:00:00Z', closed_at: '2026-12-02T00:00:00Z', updated_at: '2026-12-02T00:00:00Z', merged_at: null, body: '',
+  }));
+  const ok = serve({ pulls: many, issues: [], comments: {} });
+  const result = await readWelcome({ repo: 'o/r', exec: ok.exec, now: NOW });
+  assert.equal(ok.calls.filter((url) => url === 'graphql').length, 2);
+  assert.equal(ok.calls.filter((url) => /comments|reviews/.test(url)).length, 0);
+  assert.equal(result.cutOff, false);
+
+  const low = serve({ pulls: many, issues: [], comments: {}, remaining: () => 10 });
+  const cut = await readWelcome({ repo: 'o/r', exec: low.exec, now: NOW });
+  assert.equal(low.calls.filter((url) => url === 'graphql').length, 0);
+  assert.equal(cut.cutOff, true);
+  assert.match(cut.cutOffReasons.join(','), /rate limit is low: the first answers of 30 pull requests was not read/);
 });
 
 function cliDeps(overrides = {}) {
@@ -225,7 +260,7 @@ test('welcome: the command prints the JSON, or writes it only to --out; --days s
   assert.equal(JSON.parse(written.files['w.json']).days, 30);
   assert.match(written.out.join(''), /whole window → w.json/);
 
-  const failing = cliDeps({ exec: async (...args) => { if (/pulls\/4\/reviews/.test(args[1][1])) {throw new Error('x');} return serve().exec(...args); } });
+  const failing = cliDeps({ exec: serve({ failComments: true }).exec });
   assert.equal(await main(['welcome', fixture.repo, '--out', 'w.json'], failing.deps), 0);
   assert.match(failing.out.join(''), /cut off → w.json/);
 });
