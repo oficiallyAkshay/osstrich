@@ -1,0 +1,37 @@
+{
+  "repo": "makeplane/plane",
+  "readOn": "2026-12-23",
+  "expect": {
+    "verdict": "open",
+    "conditions": []
+  },
+  "files": {
+    ".github/pull_request_template.md": "- **DRI / session:** <!-- accountable human · human-driven or autonomous · Claude Code session link --> - **DRI / session:** <!-- accountable human · human-driven or autonomous · Claude Code session link -->",
+    "CONTRIBUTING.md": "If you would like to _implement_ it, an issue with your proposal must be submitted first, to be sure that we can use it."
+  },
+  "guides": {},
+  "answer": {
+    "verdict": "open",
+    "conditions": [
+      "disclose-ai",
+      "issue-accepted-first"
+    ],
+    "quotes": [
+      {
+        "claim": "verdict",
+        "sentence": "- **DRI / session:** <!-- accountable human · human-driven or autonomous · Claude Code session link -->",
+        "address": "makeplane/plane/.github/pull_request_template.md"
+      },
+      {
+        "claim": "disclose-ai",
+        "sentence": "- **DRI / session:** <!-- accountable human · human-driven or autonomous · Claude Code session link -->",
+        "address": "makeplane/plane/.github/pull_request_template.md"
+      },
+      {
+        "claim": "issue-accepted-first",
+        "sentence": "If you would like to _implement_ it, an issue with your proposal must be submitted first, to be sure that we can use it.",
+        "address": "makeplane/plane/CONTRIBUTING.md"
+      }
+    ]
+  }
+}

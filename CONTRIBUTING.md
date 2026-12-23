@@ -23,10 +23,11 @@ osstrich init
 osstrich discover
 osstrich discover --build --headless
 osstrich build owner/repo#123
+osstrich rules owner/repo
 osstrich status
 ```
 
-`osstrich --help` prints the command table (`init`, `config`, `env`, `status`, `discover`, `build`, `scrub`, `recheck`, `record`), one line each. `osstrich discover --help` prints every flag and argument of `discover`, `build`, `scrub`, `recheck` and `record`.
+`osstrich --help` prints the command table (`init`, `config`, `env`, `status`, `discover`, `build`, `rules`, `scrub`, `recheck`, `record`), one line each. `osstrich discover --help` prints every flag and argument of `discover`, `build`, `rules`, `scrub`, `recheck` and `record`.
 
 `osstrich config set` saves a number for `maxFileBytes` and a comma-separated list for `ignore`, `skipDirs`, `stopwords` and `workaroundNotes` (`osstrich config set skipDirs node_modules,dist`); every other key takes the text as given.
 
