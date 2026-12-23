@@ -20,11 +20,11 @@ npm install --global https://github.com/oficiallyAkshay/osstrich/releases/latest
 
 ```sh
 osstrich init
-osstrich discover
-osstrich discover --build --headless
-osstrich build owner/repo#123
+osstrich discover --out ./runs
+osstrich discover --build --headless --out ./runs
+osstrich build owner/repo#123 --out ./runs
 osstrich rules owner/repo
-osstrich status
+osstrich status --out ./runs
 ```
 
 `osstrich --help` prints the command table (`init`, `config`, `env`, `status`, `discover`, `build`, `rules`, `scrub`, `recheck`, `record`), one line each. `osstrich discover --help` prints every flag and argument of `discover`, `build`, `rules`, `scrub`, `recheck` and `record`.
