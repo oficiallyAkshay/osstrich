@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkAnswer, guideLinks, readRules } from '../lib/rules.mjs';
+import { checkAnswer, guideLinks, lastJsonObject, readRules } from '../lib/rules.mjs';
 import { main } from '../lib/cli-core.mjs';
 
 const FIXTURES = fileURLToPath(new URL('fixtures/rules/', import.meta.url));
@@ -21,9 +21,13 @@ const GITHUB_GUIDE = /^https:\/\/github\.com\/(?<repo>[^/]+\/[^/]+)\/blob\/(?<re
 /**
 A fake `gh` that serves a fixture's files as a repository tree.
 */
-function fakeGh(fixture, { failPath, noList } = {}) {
-  const tree = { ...fixture.files };
+function fakeGh(fixture, { failPath, noList, shared = {} } = {}) {
   return async (_cmd, args) => {
+    const isShared = /^repos\/[^/]+\/\.github\/contents/.test(args.at(-1)) && !fixture.repo.endsWith('/.github');
+    return serve(isShared ? shared : fixture.files, args);
+  };
+
+  function serve(tree, args) {
     const target = args.at(-1).replace(/^repos\/[^/]+\/[^/]+\/contents\/?/, '');
     const guide = Object.entries(fixture.guides).find(([url]) => {
       const hit = GITHUB_GUIDE.exec(url);
@@ -46,11 +50,15 @@ function fakeGh(fixture, { failPath, noList } = {}) {
 
 const fakeFetch = (fixture) => async (url) => Object.hasOwn(fixture.guides, url) ? { ok: true, status: 200, text: async () => `<html><style>x{}</style><body><script>1</script><p>${fixture.guides[url]}</p>&amp;&nbsp;</body></html>` } : { ok: false, status: 404, text: async () => '' };
 
-function fakeAgent(answer, calls = []) {
+/*
+An agent that cannot write files: its answer is only on its output, which the stage keeps in the log.
+*/
+function fakeAgent(answer, calls = [], wrap = (text) => text) {
   return async (stage) => {
     calls.push(stage);
-    fs.writeFileSync(path.join(stage.cwd, 'rules.json'), typeof answer === 'string' ? answer : JSON.stringify(answer));
-    return { ok: true };
+    const logPath = path.join(stage.runDir, 'rules.log');
+    fs.writeFileSync(logPath, wrap(typeof answer === 'string' ? answer : JSON.stringify(answer)));
+    return { ok: true, logPath };
   };
 }
 
@@ -225,11 +233,66 @@ test('rules: guideLinks keeps guide links once, drops assets, issues and badges,
   assert.equal(links[1], 'https://example.test/ai-policy');
 });
 
-test('rules: a failed agent stage and an unreadable answer file are refused', async () => {
+test('rules: a failed agent stage and an output without an answer are refused, and the log is kept and named', async () => {
   const fixture = load('tldraw');
-  await assert.rejects(run(fixture, { runAgentStage: async () => ({ ok: false }) }), /agent stage failed/);
-  await assert.rejects(run(fixture, { runAgentStage: fakeAgent('not json') }), /rules.json unreadable/);
-  await assert.rejects(run(fixture, { runAgentStage: async () => ({ ok: true }) }), /rules.json unreadable/);
+  const kept = [];
+  const failing = (output, ok) => async (stage) => {
+    const logPath = path.join(stage.runDir, 'rules.log');
+    fs.writeFileSync(logPath, output);
+    kept.push(logPath);
+    return { ok, logPath };
+  };
+  const hintOf = (promise, pattern) => assert.rejects(promise, (error) => {
+    assert.match(error.message, pattern);
+    assert.ok(error.hint.includes(kept.at(-1)), error.hint);
+    assert.equal(fs.readFileSync(kept.at(-1), 'utf8') !== undefined, true);
+    return true;
+  });
+  await hintOf(run(fixture, { runAgentStage: failing('permission denied', false) }), /agent stage failed/);
+  await hintOf(run(fixture, { runAgentStage: failing('I cannot answer', true) }), /holds no JSON object/);
+  await hintOf(run(fixture, { runAgentStage: failing('{"verdict":"maybe"}', true) }), /expected shape/);
+  await assert.rejects(run(fixture, { runAgentStage: async () => ({ ok: true, logPath: '/nonexistent/rules.log' }) }), /agent output is unreadable/);
+  for (const file of kept) {fs.rmSync(path.dirname(file), { recursive: true, force: true });}
+});
+
+test('rules: the answer is the last JSON object of the output, in prose or a code fence', async () => {
+  const fixture = load('tldraw');
+  const wrap = (text) => `Thinking {"draft": "{not it}"}\n\`\`\`json\n${text}\n\`\`\`\nDone.`;
+  const result = await run(fixture, { runAgentStage: fakeAgent(fixture.answer, [], wrap) });
+  assert.equal(result.verdict, fixture.expect.verdict);
+  assert.deepEqual(lastJsonObject('a {"x": "}"} b {"y": 2'), { x: '}' });
+  assert.equal(lastJsonObject('no object here, only { braces'), null);
+  assert.deepEqual(lastJsonObject('{"a":1} {"b":{"c":2}}'), { b: { c: 2 } });
+});
+
+test('rules: a project with no rule file gets the silence verdict in code, with no agent run', async () => {
+  const fixture = { repo: 'a/b', files: { 'README.md': 'Just a readme.' }, guides: {} };
+  const calls = [];
+  const result = await run(fixture, { runAgentStage: fakeAgent('unused', calls) });
+  assert.deepEqual(calls, []);
+  assert.equal(result.verdict, 'open');
+  assert.deepEqual(result.conditions, ['disclose-ai']);
+  assert.deepEqual(result.quotes.map((quote) => [quote.claim, quote.sentence, quote.reason]), [['verdict', null, 'no AI rule found'], ['disclose-ai', null, 'no AI rule found']]);
+  assert.deepEqual(result.filesRead, []);
+});
+
+test("rules: the owner's .github repository fills in files the project lacks, and never replaces its own", async () => {
+  const fixture = { repo: 'org/proj', files: { 'CONTRIBUTING.md': 'Own guide: patches welcome.' }, guides: {} };
+  const shared = { 'CONTRIBUTING.md': 'Shared guide.', 'AI_POLICY.md': 'AI work must be disclosed in every pull request.' };
+  const gh = fakeGh(fixture, { shared });
+  const calls = [];
+  const answer = { verdict: 'review-each', conditions: [], quotes: [{ claim: 'verdict', sentence: 'AI work must be disclosed in every pull request.', address: 'org/.github/AI_POLICY.md' }] };
+  const result = await run(fixture, { exec: gh, runAgentStage: fakeAgent(answer, calls) });
+  assert.deepEqual(result.filesRead, ['org/proj/CONTRIBUTING.md', 'org/.github/AI_POLICY.md']);
+  assert.doesNotMatch(calls[0].prompt, /Shared guide/);
+  const lone = await run({ ...fixture, files: {} }, { exec: fakeGh({ ...fixture, files: {} }, { shared }), runAgentStage: fakeAgent(answer) });
+  assert.deepEqual(lone.filesRead, ['org/.github/CONTRIBUTING.md', 'org/.github/AI_POLICY.md']);
+  const broken = fakeGh(fixture, { shared, failPath: 'AI_POLICY.md' });
+  const brokenResult = await run(fixture, { exec: broken });
+  assert.deepEqual(brokenResult.unread, ['org/.github/AI_POLICY.md']);
+  const own = { repo: 'org/.github', files: { 'AI_POLICY.md': 'AI work must be disclosed in every pull request.' }, guides: {} };
+  const ownResult = await run(own, { runAgentStage: fakeAgent({ ...answer, quotes: [{ ...answer.quotes[0], address: 'org/.github/AI_POLICY.md' }] }) });
+  assert.deepEqual(ownResult.filesRead, ['org/.github/AI_POLICY.md']);
 });
 
 test('rules: the agent stage runs in a folder that is removed afterwards', async () => {

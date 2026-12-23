@@ -29,8 +29,9 @@ function project(text) {
 }
 
 const agentSays = (answer) => async (stage) => {
-  fs.writeFileSync(`${stage.cwd}/rules.json`, JSON.stringify(answer));
-  return { ok: true };
+  const logPath = `${stage.runDir}/rules.log`;
+  fs.writeFileSync(logPath, JSON.stringify(answer));
+  return { ok: true, logPath };
 };
 
 const recheck = (earlier, text, answer, overrides = {}) =>
