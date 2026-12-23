@@ -32,6 +32,8 @@ Commands:
                                    check a learning file against the record (exit 1 on a fault)
   study update <file> --from <folder> [--ours <file>] --out <file>
                                    carry a learning file to a newer record; contradicted lessons retire
+  study test <owner/repo> --file <file> --from <folder> --out <file> --knowledge-ends <date> [--model <name>]
+                                   test a learning file on decisions it has not seen (exit 1 unless all three pass)
   discover [--out <path>] [--table|--build]
                                    judge upstream candidates; --build builds
   build [--out <path>] [<owner/repo#n|url>]
