@@ -135,11 +135,10 @@ jobs:
       # Refuses a pull request or push that adds a key, contact detail,
       # message export, notes file, database or old history. It scans only the
       # new commits, by the general rules only, and takes no private list,
-      # hash or secret. Spillproof has cut no release yet, so this pins the
-      # newest commit of its main branch; move it to the release commit once
-      # one exists. It runs inside this required job, so it adds no job.
+      # hash or secret. It is pinned to the full commit of its newest release.
+      # It runs inside this required job, so it adds no job.
       - name: spillproof
-        uses: oficiallyAkshay/spillproof@f111f517e6447d79d2fe1494180a2c7cb52fae0e
+        uses: oficiallyAkshay/spillproof@f111f517e6447d79d2fe1494180a2c7cb52fae0e # v0.2.0
 
       - name: secrets scan
         uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
