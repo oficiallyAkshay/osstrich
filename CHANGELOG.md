@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Fixed: study collect goes on past one missing item
+
+- When GitHub answers 404 or 410 for one issue or pull request, `study collect` leaves it out, saves its number and the reason in the manifest, and goes on. A resumed run does not ask for it again, and the printed counts say how many items were left out. Any other failure still stops the run.
 ### Added: osstrich study test
 
 - `study test <owner/repo> --file <learning file> --from <folder> --out <file> --knowledge-ends <date>` asks whether a learning file predicts decisions after its day, in three tests: merged or rejected for the newest 30 closed pull requests from occasional outsiders (the file must beat no file and the common answer), the 20 outside issues most likely to be taken up (the file's picks must hold more taken-up issues than picks without it), and the share of merged outside pull requests inside the file's stated size range (80 percent or more; the range must leave out a quarter of the record's pull requests).

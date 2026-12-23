@@ -205,6 +205,30 @@ test('an interrupted run continues with no item missing or doubled, and the coun
   assert.equal(manifest.complete, true);
 });
 
+test('one item that answers 404 is left out, counted and not asked for again; a server failure still stops', async () => {
+  const gone = (endpoint) => { if (endpoint.startsWith(`repos/${REPO}/issues/5/timeline`)) { throw Object.assign(new Error('x'), { exitCode: 1, stdout: '{"message":"Not Found","status":"404"}', stderr: 'gh: Not Found (HTTP 404)' }); } };
+  const out = tmp();
+  const manifest = await collect(out, createRecordedGh({ hooks: { before: gone } }));
+  assert.equal(manifest.complete, true);
+  assert.deepEqual(manifest.leftOut, [{ kind: 'pull', number: 5, reason: 'GitHub answered 404' }]);
+  assert.deepEqual(tree(out).filter((f) => f.startsWith('items')), [
+    'items/issue-1.json', 'items/issue-2.json', 'items/issue-3.json', 'items/issue-4.json', 'items/issue-6.json', 'items/pull-7.json', 'items/pull-8.json',
+  ]);
+  const calls = [];
+  const again = await collect(out, createRecordedGh({ calls, hooks: { before: gone } }));
+  assert.equal(again.leftOut.length, 1);
+  assert.equal(calls.filter((c) => c.startsWith(`repos/${REPO}/issues/5/timeline`)).length, 0);
+
+  const failing = createRecordedGh({ hooks: { before(endpoint) { if (endpoint.startsWith(`repos/${REPO}/issues/5/timeline`)) { throw Object.assign(new Error('x'), { exitCode: 1, stdout: '', stderr: 'gh: Server Error (HTTP 500)' }); } } } });
+  await assert.rejects(collect(tmp(), failing), (error) => error.code === 'GH' && error.status === 500);
+
+  const body = createRecordedGh({ hooks: { before(endpoint) { if (endpoint.startsWith(`repos/${REPO}/issues/5/timeline`)) { throw Object.assign(new Error('x'), { exitCode: 1, stdout: '{"status":"410"}', stderr: '' }); } } } });
+  const bodyManifest = await collect(tmp(), body);
+  assert.equal(bodyManifest.leftOut[0].reason, 'GitHub answered 410');
+  const none = createRecordedGh({ hooks: { before(endpoint) { if (endpoint.startsWith(`repos/${REPO}/issues/5/timeline`)) { throw Object.assign(new Error('network down'), { exitCode: 1, stdout: '', stderr: '' }); } } } });
+  await assert.rejects(collect(tmp(), none), (error) => error.code === 'GH' && error.status === null);
+});
+
 test('a folder holding another collection is refused', async () => {
   const out = tmp();
   await collect(out, createRecordedGh());
@@ -268,7 +292,7 @@ test('osstrich study collect writes the folder and prints the counts read and th
   assert.equal(code, 0, deps.stderr.text);
   assert.match(deps.stdout.text, /^read: issues open 4, closed 1; pull requests open 1, merged 1, rejected 1$/m);
   assert.match(deps.stdout.text, /^exist \(items created by the day.*\): issues open 3, closed 2; pull requests open 0, merged 2, rejected 1$/m);
-  assert.match(deps.stdout.text, /pages saved 3 of 7; cited items saved 3 of 4/);
+  assert.match(deps.stdout.text, /pages saved 3 of 7; cited items saved 3 of 4; items left out 0/);
   assert.equal(readJson(cwd, 'study/manifest.json').limit, 5);
 });
 
@@ -296,7 +320,7 @@ test('osstrich study collect with no optional flag reads everything, and a day b
   assert.equal(await studyRun(['collect', REPO, '--out', 'all'], deps), 0, deps.stderr.text);
   assert.equal(tree(path.join(cwd, 'all')).filter((f) => f.startsWith('items')).length, 9);
   assert.match(deps.stdout.text, /exist \(now\)/);
-  assert.match(deps.stdout.text, /pages saved 0 of 0; cited items saved 0 of 0/);
+  assert.match(deps.stdout.text, /pages saved 0 of 0; cited items saved 0 of 0; items left out 0/);
   const early = commandDeps();
   assert.equal(await studyRun(['collect', REPO, '--until', '2000-01-01', '--out', 'early'], early.deps), 0);
   assert.match(early.deps.stdout.text, /^read: issues open 0, closed 0; pull requests open 0, merged 0, rejected 0$/m);
