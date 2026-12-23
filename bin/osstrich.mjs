@@ -28,6 +28,8 @@ Commands:
   build [--out <path>] [<owner/repo#n|url>]
                                    run one contribution to a merged PR
   rules <owner/repo> [--out <file>] [--against <file>]  read a project's rules into one verdict
+  welcome <owner/repo> [--days 90] [--out <file>]  count merged work from occasional outsiders
+  products --targets <file> [--previous <file>]    order projects by rules and welcome
   lane check <folder>              check the four parts of a lane can be read
   propose <owner/repo> --issue <n>|--problem <file> --lane <folder> --out <folder>
                                    build a fix or design proposal; opens nothing
@@ -37,7 +39,7 @@ Commands:
   record --dir <runDir> [counts]   append the counts a session knows to a run record
 `;
 
-const CORE_COMMANDS = new Set(['discover', 'build', 'rules', 'lane', 'propose', 'scrub', 'leak', 'recheck', 'record']);
+const CORE_COMMANDS = new Set(['discover', 'build', 'rules', 'welcome', 'products', 'lane', 'propose', 'scrub', 'leak', 'recheck', 'record']);
 
 export function buildDeps({ argv = process.argv, env = process.env } = {}) {
   const cwd = process.cwd();

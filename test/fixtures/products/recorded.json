@@ -1,0 +1,24 @@
+{
+  "note": "Recorded results of the rules and welcome checks for eight synthetic projects. A string in place of a result is the error that check threw.",
+  "targets": ["org-a/open-high", "org-b/open-low", "org-c/open-tie", "org-d/issues", "org-e/blocked", "org-f/rules-failed", "org-g/welcome-failed", "org-h/no-outsiders"],
+  "rules": {
+    "org-a/open-high": { "verdict": "open", "conditions": ["disclose-ai"] },
+    "org-b/open-low": { "verdict": "review-each", "conditions": ["human-tests-it"] },
+    "org-c/open-tie": { "verdict": "open", "conditions": [] },
+    "org-d/issues": { "verdict": "issues-only", "conditions": [] },
+    "org-e/blocked": { "verdict": "blocked", "conditions": [], "reason": "rules not read" },
+    "org-f/rules-failed": "answer refused",
+    "org-g/welcome-failed": { "verdict": "open", "conditions": [] },
+    "org-h/no-outsiders": { "verdict": "open", "conditions": [] }
+  },
+  "welcome": {
+    "org-a/open-high": { "closed": 10, "merged": 6, "mergedShare": 0.6, "issuesWithMergedFix": 5, "medianDaysToFirstAnswer": 1, "medianDaysToMerge": 3, "cutOff": false },
+    "org-b/open-low": { "closed": 20, "merged": 4, "mergedShare": 0.2, "issuesWithMergedFix": 9, "medianDaysToFirstAnswer": 2, "medianDaysToMerge": 8, "cutOff": false },
+    "org-c/open-tie": { "closed": 5, "merged": 3, "mergedShare": 0.6, "issuesWithMergedFix": 7, "medianDaysToFirstAnswer": 0.5, "medianDaysToMerge": 1, "cutOff": true },
+    "org-d/issues": { "closed": 3, "merged": 3, "mergedShare": 1, "issuesWithMergedFix": 20, "medianDaysToFirstAnswer": 1, "medianDaysToMerge": 1, "cutOff": false },
+    "org-e/blocked": { "closed": 4, "merged": 4, "mergedShare": 1, "issuesWithMergedFix": 30, "medianDaysToFirstAnswer": 1, "medianDaysToMerge": 1, "cutOff": false },
+    "org-f/rules-failed": { "closed": 8, "merged": 8, "mergedShare": 1, "issuesWithMergedFix": 1, "medianDaysToFirstAnswer": 1, "medianDaysToMerge": 1, "cutOff": false },
+    "org-g/welcome-failed": "gh failed",
+    "org-h/no-outsiders": { "closed": 0, "merged": 0, "mergedShare": null, "issuesWithMergedFix": 0, "medianDaysToFirstAnswer": null, "medianDaysToMerge": null, "cutOff": false }
+  }
+}
