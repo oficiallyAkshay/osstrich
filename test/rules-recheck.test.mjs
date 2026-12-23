@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import { recheckRules, refusalReason } from '../lib/rules.mjs';
 import { main } from '../lib/cli-core.mjs';
 
@@ -136,4 +137,32 @@ test('recheck: the command with --against prints on a pass, and exits 2 with the
   const missing = cliDeps();
   assert.equal(await main(['rules', 'a/b', '--against', 'nowhere.json'], missing.deps), 2);
   assert.match(missing.err.join(''), /earlier verdict file cannot be read/);
+});
+
+const sha = (text) => createHash('sha256').update(text).digest('hex');
+const hashed = (text) => ({ ...earlierOpen, fileHashes: [{ address: 'a/b/CONTRIBUTING.md', hash: sha(text) }] });
+const noAgent = async () => { throw new Error('the agent must not run'); };
+
+test('recheck: text with the same hashes passes without the agent, even when a fresh judgment would add a condition', async () => {
+  const result = await recheck(hashed(SENTENCE), SENTENCE, answerFor('open', ['disclose-ai', 'sign-agreement']), { runAgentStage: noAgent });
+  assert.deepEqual(result.conditions, ['disclose-ai']);
+});
+
+test('recheck: a changed text is judged again and compared as before', async () => {
+  await refused(recheck(hashed(SENTENCE), STRICT, answerFor('issues-only', [], STRICT)), /issues only/);
+  const looser = await recheck(hashed('Old words.'), SENTENCE, answerFor('open', ['disclose-ai']));
+  assert.equal(looser.verdict, 'open');
+});
+
+test('recheck: a file that disappeared or a new file is judged again, and an unreadable file still refuses', async () => {
+  const gone = { ...hashed(SENTENCE), fileHashes: [...hashed(SENTENCE).fileHashes, { address: 'a/b/docs/AGENTS.md', hash: sha('x') }] };
+  await refused(recheck(gone, SENTENCE, answerFor('review-each', [], SENTENCE)), /now review-each/);
+  await refused(recheck({ ...earlierOpen, fileHashes: [] }, SENTENCE, answerFor('review-each', [], SENTENCE)), /now review-each/);
+  const failing = async () => { throw Object.assign(new Error('gh failed'), { exitCode: 1, stdout: '{}' }); };
+  await refused(recheck(hashed(SENTENCE), SENTENCE, answerFor('open'), { exec: failing, runAgentStage: noAgent }), /cannot be read now/);
+});
+
+test('rules: the verdict file holds each fetched file address and the hash of its text', async () => {
+  const result = await recheck({ verdict: 'open', conditions: ['disclose-ai'], quotes: [] }, SENTENCE, answerFor('open', ['disclose-ai']));
+  assert.deepEqual(result.fileHashes, [{ address: 'a/b/CONTRIBUTING.md', hash: sha(SENTENCE) }]);
 });
