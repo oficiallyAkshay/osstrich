@@ -30,6 +30,8 @@ Commands:
                                    turn that record into a learning file; every lesson has a source
   study check <file> --from <folder>
                                    check a learning file against the record (exit 1 on a fault)
+  study update <file> --from <folder> [--ours <file>] --out <file>
+                                   carry a learning file to a newer record; contradicted lessons retire
   discover [--out <path>] [--table|--build]
                                    judge upstream candidates; --build builds
   build [--out <path>] [<owner/repo#n|url>]
