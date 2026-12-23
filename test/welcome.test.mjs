@@ -229,6 +229,15 @@ test('welcome: first answers come in batches of one query, and a low rate limit 
   assert.match(cut.cutOffReasons.join(','), /rate limit is low: the first answers of 30 pull requests was not read/);
 });
 
+test('welcome: a low rate limit before the second page of pull requests stops the page reads and says so', async () => {
+  const many = Array.from({ length: PER_PAGE + 5 }, (_, index) => ({ ...fixture.pulls[0], number: 2000 + index, user: { login: `user-${index}`, type: 'User' } }));
+  const { exec, calls } = serve({ pulls: many, issues: [], comments: {}, remaining: () => 10 });
+  const result = await readWelcome({ repo: 'o/r', exec, now: NOW });
+  assert.equal(result.cutOff, true);
+  assert.match(result.cutOffReasons.join(','), /rate limit is low: pull request page 2 was not read/);
+  assert.equal(calls.filter((url) => /\/pulls\?/.test(url)).length, 1);
+});
+
 function cliDeps(overrides = {}) {
   const out = [];
   const err = [];
