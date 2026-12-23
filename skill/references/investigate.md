@@ -2,7 +2,7 @@
 
 ## Phase 0 · Frame the target
 
-A target arriving from `discover` (`references/discover.md`) already carries its verdict row and its gate answer; a target named directly (`osstrich build <repo | issue | patch>`) passes through that gate here first. Before any code, read the project's rules once: `osstrich rules <owner/repo> --out <runDir>/rules.json`. A verdict of `blocked` or `issues-only` stops the build; record the verdict in the run record (`osstrich record --dir <runDir>`) and say so in the plan. Any other verdict goes on, with its conditions kept in the plan. Then answer four questions in one or two sentences each:
+A target arriving from `discover` (`references/discover.md`) already carries its verdict row and its gate answer; a target named directly (`osstrich build <repo | issue | patch>`) passes through that gate here first. Before any code, read the project's rules once: `osstrich rules <owner/repo> --out <runDir>/rules.json`. A verdict of `blocked` or `issues-only` stops the build; say so in the plan. Any other verdict goes on, with its conditions kept in the plan. Then answer four questions in one or two sentences each:
 
 1. **Which repo, which symptom.** Name the exact upstream repo (not your fork of it, if one exists) and the observable failure — what breaks, for whom, under what condition. "OAuth session expired" is a symptom; "the ACL resets on every write" is already root cause — Phase 0 only needs the symptom.
 2. **Is this retiring a fork patch?** Check your own notes and this skill's `references/repos/<repo>.md` for an existing fork-provenance note. If you're already vendoring a patch for this exact bug, this contribution's success condition includes tracking toward deleting that patch — say so in the plan.
