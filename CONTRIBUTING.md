@@ -28,7 +28,7 @@ osstrich lane check examples/lane
 osstrich status --out ./runs
 ```
 
-`osstrich --help` prints the command table (`init`, `config`, `env`, `status`, `discover`, `build`, `rules`, `lane`, `propose`, `scrub`, `recheck`, `record`), one line each. `osstrich discover --help` prints every flag and argument of `discover`, `build`, `rules`, `scrub`, `recheck` and `record`.
+`osstrich --help` prints the command table (`init`, `config`, `env`, `status`, `discover`, `build`, `rules`, `lane`, `propose`, `scrub`, `leak`, `recheck`, `record`), one line each. `osstrich discover --help` prints every flag and argument of `discover`, `build`, `rules`, `scrub`, `leak`, `recheck` and `record`.
 
 `osstrich config set` saves a number for `maxFileBytes` and a comma-separated list for `ignore`, `skipDirs`, `stopwords` and `workaroundNotes` (`osstrich config set skipDirs node_modules,dist`); every other key takes the text as given.
 

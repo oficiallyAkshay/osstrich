@@ -32,11 +32,12 @@ Commands:
   propose <owner/repo> --issue <n>|--problem <file> --lane <folder> --out <folder>
                                    build a fix or design proposal; opens nothing
   scrub                            check a draft for personal/internal info
+  leak                             check the tree, a release file or a proposal for private words
   recheck                          re-verify a previously tracked contribution
   record --dir <runDir> [counts]   append the counts a session knows to a run record
 `;
 
-const CORE_COMMANDS = new Set(['discover', 'build', 'rules', 'lane', 'propose', 'scrub', 'recheck', 'record']);
+const CORE_COMMANDS = new Set(['discover', 'build', 'rules', 'lane', 'propose', 'scrub', 'leak', 'recheck', 'record']);
 
 export function buildDeps({ argv = process.argv, env = process.env } = {}) {
   const cwd = process.cwd();

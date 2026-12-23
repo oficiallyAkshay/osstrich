@@ -34,6 +34,23 @@ jobs:
       - run: |
           npm pack
           mv osstrich-*.tgz osstrich.tgz
+      - name: install gitleaks
+        env:
+          GITLEAKS_VERSION: 8.30.1
+        run: |
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" | tar -xz -C "$RUNNER_TEMP" gitleaks
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      # The private word list is a secret, never a file. A release without it
+      # stops here; a finding prints a file and line, never the word.
+      - run: |
+          if [ -z "$OSSTRICH_PRIVATE_WORDS" ]; then
+            echo "OSSTRICH_PRIVATE_WORDS is not set: a release without the private word list stops"
+            exit 1
+          fi
+          node bin/osstrich.mjs leak tree
+          node bin/osstrich.mjs leak release osstrich.tgz
+        env:
+          OSSTRICH_PRIVATE_WORDS: ${{ secrets.OSSTRICH_PRIVATE_WORDS }}
       - run: gh release create "$GITHUB_REF_NAME" osstrich.tgz --generate-notes || gh release upload "$GITHUB_REF_NAME" osstrich.tgz --clobber
         env:
           GH_TOKEN: ${{ github.token }}
