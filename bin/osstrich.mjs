@@ -28,12 +28,15 @@ Commands:
   build [--out <path>] [<owner/repo#n|url>]
                                    run one contribution to a merged PR
   rules <owner/repo> [--out <file>] [--against <file>]  read a project's rules into one verdict
+  lane check <folder>              check the four parts of a lane can be read
+  propose <owner/repo> --issue <n>|--problem <file> --lane <folder> --out <folder>
+                                   build a fix or design proposal; opens nothing
   scrub                            check a draft for personal/internal info
   recheck                          re-verify a previously tracked contribution
   record --dir <runDir> [counts]   append the counts a session knows to a run record
 `;
 
-const CORE_COMMANDS = new Set(['discover', 'build', 'rules', 'scrub', 'recheck', 'record']);
+const CORE_COMMANDS = new Set(['discover', 'build', 'rules', 'lane', 'propose', 'scrub', 'recheck', 'record']);
 
 export function buildDeps({ argv = process.argv, env = process.env } = {}) {
   const cwd = process.cwd();
