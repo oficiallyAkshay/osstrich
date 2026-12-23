@@ -50,7 +50,7 @@ test('a known command dispatches and its return code passes through unchanged', 
   // "env list" is a real, side-effect-free command.
   const code = await main(['env', 'list'], deps);
   assert.equal(code, 0);
-  assert.match(deps.stdout.text, /OSSTRICH_STATE_DIR/);
+  assert.match(deps.stdout.text, /OSSTRICH_AGENT/);
 });
 
 test("main() dispatches 'init' through to the real init command (not just tested standalone via initCommand.run)", async () => {
@@ -110,7 +110,7 @@ test('an unexpected throw (not an OsstrichError) still maps to exit 2', async ()
       },
     },
   });
-  const code = await main(['status'], deps);
+  const code = await main(['status', '--out', '/runs', '--run', 'x'], deps);
   assert.equal(code, 2);
   assert.match(deps.stderr.text, /osstrich status: FAILED — disk on fire/);
 });

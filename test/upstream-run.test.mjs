@@ -41,7 +41,7 @@ import { shortlistUpstream, deriveRepoStopwords } from "../lib/upstream.mjs";
 import { markPhase } from "../lib/status.mjs";
 import { run as statusRun } from "../lib/commands/status.mjs";
 import { runAgentStage } from "../lib/agent.mjs";
-import { main, defaultDeps } from "../lib/cli-core.mjs";
+import { main as coreMain, defaultDeps } from "../lib/cli-core.mjs";
 import { loadEnv } from "../lib/env.mjs";
 import { rankProjects as realRankProjects } from "../lib/rank.mjs";
 import { createSink, createFakePrompts } from "./helpers/fake-io.mjs";
@@ -774,6 +774,14 @@ const FAKE_SHORTLIST = {
 	gaps: [],
 };
 
+// `--out` names the folder runs are made in; the fixtures below keep that
+// folder in `deps.runsDir`, so this wrapper adds it to discover and build.
+async function main(argv, deps) {
+	const out = deps?.runsDir;
+	const needsOut = out && ["discover", "build"].includes(argv[0]) && !argv.includes("--out");
+	return coreMain(needsOut ? [...argv, "--out", out] : argv, deps);
+}
+
 function makeCodePhaseDeps({ runsDir, overrides = {} } = {}) {
 	const stdout = createSink();
 	const stderr = createSink();
@@ -964,16 +972,11 @@ test("build without a target orders runs by started_at and skips a newer run wit
 	ok("build runs in attempt 10's directory", calls.runAgentStage[0]?.runDir === join(runsDir, "2026-09-07-discover-attempt-10"));
 });
 
-test("build with no target, discover --resume and status each read only the current repository's runs", async () => {
+test("build with no target, discover --resume and status each read only the folder --out names", async () => {
 	const homedir = mkdtempSync(join(tmpdir(), "osstrich-cli-two-repos-home-"));
 	const repoA = mkdtempSync(join(tmpdir(), "osstrich-cli-two-repos-a-"));
-	const repoB = mkdtempSync(join(tmpdir(), "osstrich-cli-two-repos-b-"));
-	const runsDirOf = async (cwd) => {
-		const { runsDir } = await defaultDeps({ cwd, fs: nodeFs, env: {}, homedir, exec: async () => ({ stdout: "{}" }) });
-		return runsDir;
-	};
-	const runsDirA = await runsDirOf(repoA);
-	const runsDirB = await runsDirOf(repoB);
+	const runsDirA = join(repoA, "..", `${basename(repoA)}-runs`);
+	const runsDirB = mkdtempSync(join(tmpdir(), "osstrich-cli-two-repos-b-"));
 	const row = (name) => ({ name, repo: `o/${name}`, ruling: "fund", item: `https://github.com/o/${name}/issues/1`, need: "n", evidence: ["patch"], gate: "upstream", combinedRank: 1 });
 	const makeRun = (runsDir, name, startedAt, funded, phase) => {
 		const dir = join(runsDir, name);
@@ -996,7 +999,7 @@ test("build with no target, discover --resume and status each read only the curr
 	ok("discover --resume leaves the other repository's run alone", !existsSync(join(theirs, "inventory.json")));
 
 	const stdout = createSink();
-	ok("status exits 0", (await statusRun([], { fs: nodeFs, env: {}, stdout, stderr: createSink(), homedir, cwd: repoA })) === 0);
+	ok("status exits 0", (await statusRun(["--out", runsDirA], { fs: nodeFs, env: {}, stdout, stderr: createSink(), homedir, cwd: repoA })) === 0);
 	ok("status shows this repository's run", /inventory done attempts=1/.test(stdout.text) && !stdout.text.includes("other-repo"), stdout.text);
 });
 
@@ -1908,7 +1911,9 @@ test("defaultDeps(): real wiring exposes every contract key this CLI needs", asy
 		"fetch",
 		"stdout",
 		"stderr",
-		"runsDir",
+		"tmpdir",
+		"signals",
+		"onInterrupt",
 		"repoRoot",
 		"classificationPath",
 		"termsPath",
@@ -1923,7 +1928,10 @@ test("defaultDeps(): real wiring exposes every contract key this CLI needs", asy
 		requiredKeys.every((k) => Object.hasOwn(deps, k)),
 		Object.keys(deps).join(","),
 	);
-	ok("defaultDeps().runsDir defaults to this repository's folder under the given homedir (~/.osstrich)", deps.runsDir.startsWith(join(homedir, ".osstrich", `${basename(repoRoot)}-`)), deps.runsDir);
+	ok("defaultDeps() holds no runsDir: osstrich keeps no state folder", !Object.hasOwn(deps, "runsDir"));
+	ok("defaultDeps().tmpdir is the system temporary folder", deps.tmpdir === tmpdir());
+	ok("defaultDeps().signals is the process", deps.signals === process);
+	ok("defaultDeps().onInterrupt exits for a signal", typeof deps.onInterrupt === "function");
 	ok("defaultDeps().repoRoot is the given cwd", deps.repoRoot === repoRoot);
 	ok("defaultDeps().agentCommand is null with no .osstrich.json and no env override", deps.agentCommand === null);
 	ok("defaultDeps().onRunEnd is null with no hook configured", deps.onRunEnd === null);

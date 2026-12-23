@@ -22,9 +22,11 @@ Commands:
   config get|set <key> [value]     read or write a dotted config key
   env list                         show which env vars osstrich reads (never values)
   env set <NAME> [value]           set one env var (via dotenvx when detected)
-  status [--run <id>]              show the phases of a run
-  discover [--table|--build]       judge upstream candidates; --build builds
-  build [<owner/repo#n|url>]       run one contribution to a merged PR
+  status --out <path> [--run <id>] show the phases of a run in that folder
+  discover [--out <path>] [--table|--build]
+                                   judge upstream candidates; --build builds
+  build [--out <path>] [<owner/repo#n|url>]
+                                   run one contribution to a merged PR
   rules <owner/repo> [--out <file>] [--against <file>]  read a project's rules into one verdict
   scrub                            check a draft for personal/internal info
   recheck                          re-verify a previously tracked contribution
