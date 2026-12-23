@@ -26,6 +26,10 @@ Commands:
   status --out <path> [--run <id>] show the phases of a run in that folder
   study collect <owner/repo> --out <folder> [--until <date>] [--limit <n>] [--cited <file>] [--sources <file>]
                                    save a project's decision record for study (read only)
+  study write --from <folder> --out <file> [--issues-only]
+                                   turn that record into a learning file; every lesson has a source
+  study check <file> --from <folder>
+                                   check a learning file against the record (exit 1 on a fault)
   discover [--out <path>] [--table|--build]
                                    judge upstream candidates; --build builds
   build [--out <path>] [<owner/repo#n|url>]
