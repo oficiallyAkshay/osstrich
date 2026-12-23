@@ -1,0 +1,46 @@
+{
+  "repo": "mattermost/mattermost",
+  "readOn": "2026-12-23",
+  "expect": {
+    "verdict": "review-each",
+    "conditions": [
+      "issue-accepted-first"
+    ]
+  },
+  "files": {
+    "CONTRIBUTING.md": "Suspected bugs found only by reading the source code, for example by an automated tool or coding agent, are generally closed. If a tool helped you find a problem, that's fine, as long as you have confirmed it on a running instance and can show its effect on users. Before opening a pull request that fixes a GitHub issue, wait until a maintainer has commented on the issue that a fix is welcome.\nSee the full guide: https://docs.mattermost.com/developers/contribute/expectations"
+  },
+  "guides": {
+    "https://docs.mattermost.com/developers/contribute/expectations": "To contribute to Mattermost, you must sign the Contributor License Agreement ."
+  },
+  "answer": {
+    "verdict": "review-each",
+    "conditions": [
+      "human-tests-it",
+      "issue-accepted-first",
+      "sign-agreement"
+    ],
+    "quotes": [
+      {
+        "claim": "verdict",
+        "sentence": "Suspected bugs found only by reading the source code, for example by an automated tool or coding agent, are generally closed.",
+        "address": "mattermost/mattermost/CONTRIBUTING.md"
+      },
+      {
+        "claim": "human-tests-it",
+        "sentence": "If a tool helped you find a problem, that's fine, as long as you have confirmed it on a running instance and can show its effect on users.",
+        "address": "mattermost/mattermost/CONTRIBUTING.md"
+      },
+      {
+        "claim": "issue-accepted-first",
+        "sentence": "Before opening a pull request that fixes a GitHub issue, wait until a maintainer has commented on the issue that a fix is welcome.",
+        "address": "mattermost/mattermost/CONTRIBUTING.md"
+      },
+      {
+        "claim": "sign-agreement",
+        "sentence": "To contribute to Mattermost, you must sign the Contributor License Agreement .",
+        "address": "https://docs.mattermost.com/developers/contribute/expectations"
+      }
+    ]
+  }
+}

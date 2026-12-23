@@ -1,0 +1,41 @@
+{
+  "repo": "nextcloud/server",
+  "readOn": "2026-12-23",
+  "expect": {
+    "verdict": "review-each",
+    "conditions": [
+      "disclose-ai",
+      "human-tests-it"
+    ]
+  },
+  "files": {
+    ".github/CONTRIBUTING.md": "Nextcloud allows contributions made with the help of AI tools. You are the author of everything you submit - AI assistance does not change that responsibility. Every pull request that changes runtime behavior must be validated on a live instance; an agent may help with that testing, but you test the change yourself as well.\nSee the full guide: https://github.com/nextcloud/.github/blob/master/AI_POLICY.md"
+  },
+  "guides": {
+    "https://github.com/nextcloud/.github/blob/master/AI_POLICY.md": "Every pull request containing AI-assisted code, documentation, or tests must declare this in the PR description."
+  },
+  "answer": {
+    "verdict": "review-each",
+    "conditions": [
+      "disclose-ai",
+      "human-tests-it"
+    ],
+    "quotes": [
+      {
+        "claim": "verdict",
+        "sentence": "Nextcloud allows contributions made with the help of AI tools. You are the author of everything you submit - AI assistance does not change that responsibility.",
+        "address": "nextcloud/server/.github/CONTRIBUTING.md"
+      },
+      {
+        "claim": "disclose-ai",
+        "sentence": "Every pull request containing AI-assisted code, documentation, or tests must declare this in the PR description.",
+        "address": "https://github.com/nextcloud/.github/blob/master/AI_POLICY.md"
+      },
+      {
+        "claim": "human-tests-it",
+        "sentence": "Every pull request that changes runtime behavior must be validated on a live instance; an agent may help with that testing, but you test the change yourself as well.",
+        "address": "nextcloud/server/.github/CONTRIBUTING.md"
+      }
+    ]
+  }
+}

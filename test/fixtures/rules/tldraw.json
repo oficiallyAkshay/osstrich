@@ -1,0 +1,23 @@
+{
+  "repo": "tldraw/tldraw",
+  "readOn": "2026-12-23",
+  "expect": {
+    "verdict": "issues-only",
+    "conditions": []
+  },
+  "files": {
+    "CONTRIBUTING.md": "We are **not accepting contributions** to [tldraw](https://github.com/tldraw/tldraw) at this time. Pull requests are turned off for this repository."
+  },
+  "guides": {},
+  "answer": {
+    "verdict": "issues-only",
+    "conditions": [],
+    "quotes": [
+      {
+        "claim": "verdict",
+        "sentence": "We are **not accepting contributions** to [tldraw](https://github.com/tldraw/tldraw) at this time. Pull requests are turned off for this repository.",
+        "address": "tldraw/tldraw/CONTRIBUTING.md"
+      }
+    ]
+  }
+}
