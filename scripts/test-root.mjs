@@ -42,7 +42,9 @@ export function sweepDeadRoots(base, alive = pidAlive) {
 	const removed = [];
 	for (const name of fs.readdirSync(base)) {
 		const match = new RegExp(String.raw`^${ROOT_PREFIX}(\d+)$`, "v").exec(name);
-		if (!match || alive(Number(match[1]))) continue;
+		if (!match || alive(Number(match[1]))) {
+			continue;
+		}
 		fs.rmSync(path.join(base, name), { force: true, recursive: true });
 		removed.push(name);
 	}

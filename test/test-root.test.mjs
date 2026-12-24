@@ -93,7 +93,9 @@ test('a killed run leaves its root and the next run removes it', async () => {
     const [first] = await new Promise((resolve) => {
       const timer = setInterval(() => {
         const found = roots(base);
-        if (found.length === 0 || readdirSync(path.join(base, found[0])).length === 0) return;
+        if (found.length === 0 || readdirSync(path.join(base, found[0])).length === 0) {
+          return;
+        }
         clearInterval(timer);
         resolve(found);
       }, 20);
@@ -122,7 +124,9 @@ test('the runner stops its run on SIGTERM and removes the root', async () => {
     });
     await new Promise((resolve) => {
       const timer = setInterval(() => {
-        if (roots(base).length === 0) return;
+        if (roots(base).length === 0) {
+          return;
+        }
         clearInterval(timer);
         resolve();
       }, 20);
