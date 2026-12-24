@@ -4,7 +4,7 @@ import nodeFs from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { collectStudy, normalizeUntil } from '../lib/study-collect.mjs';
-import { checkLearning, itemUrl, loadRecord, writeLearning } from '../lib/study-learning.mjs';
+import { checkLearning, itemUrl, loadRecord, statesRule, writeLearning } from '../lib/study-learning.mjs';
 import { run as studyRun } from '../lib/commands/study.mjs';
 import { main } from '../bin/osstrich.mjs';
 import { createSink } from './helpers/fake-io.mjs';
@@ -193,22 +193,34 @@ test('seen lessons state a habit of this team, with counters and checked numbers
   const record = synthetic([...merged, noTest, ...rejected, walkaway, waiting]);
   const text = writeLearning(record);
   assert.deepEqual(problemsOf(text, record), []);
-  assert.match(text, /measure: size\n {2}range: lines 12-16; files 2-2/);
+  assert.match(text, /measure: size\n {2}range: lines 12-15; files 2-2\n {2}share: 4 of 5/);
   assert.match(text, /measure: titleWords\n {2}range: words 3-3/);
   assert.match(text, /- A merged pull request carries a test file: 4 of 5 merged\.[^]*claim: fix-tests:with[^]*counter: .*pull\/15/);
   assert.match(text, /- A merge follows a recorded member approval: 4 of 5 merged\./);
   assert.match(text, /- Merged titles start with a type and a colon: 4 of 5 merged\./);
   assert.match(text, /- A pull request a member closes unmerged is closed with no word from a member: 3 of 3 closed\./);
-  assert.match(text, /- Merged outside pull requests stay within lines 12-16; files 2-2\.[^]*counter: .*pull\/16/);
-  const wrong = swap(text, 'range: lines 12-16; files 2-2', 'range: lines 1-2; files 2-2');
+  assert.match(text, /- Merged outside pull requests mostly stay within lines 12-15; files 2-2: 4 of 5 sit inside, the band holding 80 percent from the median out\.[^]*counter: .*pull\/16/);
+  const wrong = swap(text, 'range: lines 12-15; files 2-2', 'range: lines 1-2; files 2-2');
   assert.match(problemsOf(wrong, record).join('\n'), /the numbers do not match the cases: lines 1-2/);
   assert.match(problemsOf(swap(text, 'measure: size', 'measure: mystery'), record).join('\n'), /the numbers do not match/);
   assert.match(problemsOf(text.replace(/ {2}range: lines.*\n/, ''), record).join('\n'), /the numbers do not match the cases: missing/);
+  assert.match(problemsOf(swap(text, 'share: 4 of 5', 'share: 5 of 5'), record).join('\n'), /the share does not match the record: 5 of 5/);
   const unsized = structuredClone(record);
   unsized.items.get(`${REPO}/pull-11`).pull.size = null;
   assert.match(problemsOf(text, unsized).join('\n'), /the numbers do not match/);
   // a seen lesson names no habit: the check refuses it
   assert.match(problemsOf(text.replace(/ {2}claim: .*\n/, ''), record).join('\n'), /states no claim/);
+});
+
+test('the size range is the band of 80 percent of merged outside pull requests, from the median out, with its share', () => {
+  const lines = [3, 5, 6, 7, 8, 9, 10, 11, 12, 1000];
+  const items = lines.map((l, i) => pullItem(11 + i, { pull: { ...pullItem(11 + i).pull, size: { additions: l, deletions: 0, changedFiles: i === 9 ? 40 : 2 } } }));
+  const record = synthetic(items);
+  const text = writeLearning(record);
+  // median 8.5: the 8 nearest are 6..12 and 5; the far 3 and the 1000 stay out
+  assert.match(text, /range: lines 5-12; files 2-2\n {2}share: 8 of 10/);
+  assert.deepEqual(problemsOf(text, record), []);
+  assert.match(problemsOf(swap(text, 'range: lines 5-12', 'range: lines 3-1000'), record).join('\n'), /the numbers do not match/);
 });
 
 test('two projects with different decision habits get different lessons in sections 1, 2, 3, 5 and 6', () => {
@@ -283,8 +295,11 @@ test('stated lessons are whole member sentences, routed by what the member said,
   assert.match(text, /## 2\. [^]*Looks fine to me and the tests pass\./);
   assert.match(text, /## 1\. [^]*A member says what gets picked up \(on issue 41\): We take small fixes with a test\./);
   assert.doesNotMatch(text, /No time|Please add|Hey!|Thanks for the report|\/review|Not big ones/);
-  const crowded = synthetic([base('issue', 50, { comments: [1, 2, 3, 4, 5].map((id) => ({ id, author: member, at: day(10 + id), body: `We take thought number ${id} first.` })) })]);
-  assert.equal((writeLearning(crowded).match(/\(on issue 50\)/g) ?? []).length, 3);
+  const crowded = synthetic([1, 2, 3, 4, 5].map((id) => base('issue', 50 + id, { comments: [{ id, author: member, at: day(10 + id), body: `We take thought number ${id} first.` }] })));
+  assert.equal((writeLearning(crowded).match(/\(on issue 5\d\)/g) ?? []).length, 3);
+  // one lesson for an item and a section, however many sentences a member wrote there
+  const talkative = synthetic([base('issue', 60, { comments: [1, 2, 3].map((id) => ({ id, author: member, at: day(10 + id), body: `We take thought number ${id} first.` })) })]);
+  assert.equal((writeLearning(talkative).match(/\(on issue 60\)/g) ?? []).length, 1);
 });
 
 test('the check refuses a cut quote, a lesson that is only its quote, a template sentence and an old statement in section 4', () => {
@@ -398,4 +413,23 @@ test('a record with no items still gives a file that passes: every section says 
   assert.deepEqual(problemsOf(text, record), []);
   assert.match(text, /Newest evidence: none\./);
   assert.equal((text.match(/^- No evidence: /gm) ?? []).length, 6);
+});
+
+test('a quoted lesson must state a rule about its section: code, procedure, questions and one change never do', () => {
+  const no = [
+    ['Want to see your name here next time?', 4],
+    ['Penpot Enterprise is the plan that unlocks this.', 4],
+    ['(u/reject-not-valid p/rejected :export "Export returned an empty or invalid image")))))))))', 3],
+    ['**To reproduce**, open a draft and run this in the console:', 2],
+    ['A number of any length is now limited to 100 instead of being dropped', 3],
+  ];
+  for (const [sentence, section] of no) {assert.equal(statesRule(sentence, section), false, sentence);}
+  assert.equal(statesRule('We will not take this change as it is out of scope.', 3), true);
+  assert.equal(statesRule('We plan to rewrite the editor next year.', 4), true);
+  // the check refuses a stated quote that states no rule, even when it is whole and by a member
+  const record = synthetic([base('issue', 70, { comments: [{ id: 1, author: member, at: day(10), body: 'Want to see your name here next time?' }] })]);
+  const text = writeLearning(record);
+  assert.doesNotMatch(text, /name here/);
+  const forged = swap(TEXT, 'quote: "We take issues that come with a clear report."', 'quote: "We take issues that come with a clear report?"');
+  assert.ok(problemsOf(forged).length > 0);
 });
