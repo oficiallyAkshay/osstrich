@@ -356,3 +356,12 @@ test('a lesson retired in the old file stays out until newer cases show its clai
   const same = await updateLearning(NEW, recordOf('2025-04-01', secondHalf()));
   assert.doesNotMatch(section(same, 2), /comes with no test file/);
 });
+
+test('a newer sentence on another subject never reaches the judge, so it cannot retire a lesson', async () => {
+  const before = withWords('2025-02-01', [rule(300, at(1, 8), 'Please always add a changelog entry to every change.')]);
+  const after = withWords('2025-03-01', [rule(300, at(1, 8), 'Please always add a changelog entry to every change.'), rule(302, at(2, 20), 'Please always run the formatter before review.')]);
+  const pairs = [];
+  const result = await updateLearning(writeLearning(before), after, { judge: async (pair) => { pairs.push(pair); return true; } });
+  assert.deepEqual(pairs, []);
+  assert.doesNotMatch(result, /Retired lessons/);
+});
