@@ -48,6 +48,16 @@ test('three items a member put toward one milestone make a seen direction lesson
   // the milestoning is older than 6 months before the day: no lesson
   const old = recordOf([1, 2, 3].map((n) => ({ ...toward(n, 'v3'), events: [{ type: 'milestoned', at: '2024-06-01T10:00:00Z', by: member, milestone: 'v3' }] })));
   assert.match(section(writeLearning(old), 4), /No evidence/);
+  // a milestone whose name has no letters or digits names nothing: no lesson
+  const blank = recordOf([1, 2, 3].map((n) => toward(n, '!!!')));
+  assert.match(section(writeLearning(blank), 4), /No evidence/);
+  const unnamed = recordOf([1, 2, 3].map((n) => base('issue', n, at(1, n), { events: [{ type: 'milestoned', at: at(1, n + 1), by: member }] })));
+  assert.match(section(writeLearning(unnamed), 4), /No evidence/);
+  // the item moved on to another milestone, so the milestoning no longer points at it
+  const moved = recordOf([1, 2, 3].map((n) => ({ ...toward(n, 'v3'), milestone: 'v9' })));
+  assert.match(section(writeLearning(moved), 4), /No evidence/);
+  const labeled = recordOf([1, 2, 3].map((n) => base('issue', n, at(1, n), { events: [{ type: 'labeled', at: at(1, n + 1), by: member, label: 'area: editor' }, { type: 'labeled', at: at(1, n + 2), by: member }] })));
+  assert.match(section(writeLearning(labeled), 4), /claim: direction:area-area-editor/);
 });
 
 test('three rejected pull requests that a member closed with one reason label make a seen lesson for section 3', () => {
