@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed: study write states lessons that separate
+
+- A `seen` lesson about a pull request or an issue is now a contrast: the rate of a trait among merged pull requests (or taken issues) against its rate among pull requests closed unmerged (or issues left alone), with both rates in the sentence. It is written only when each side holds 3 cases and the rates differ by 20 points or more; a trait that does not separate gives no lesson. The base-rate lessons ("a merged pull request carries a test file: 187 of 265") and the lessons that counted only one side are gone. The size range rule is unchanged.
+
 ### Fixed: study collect goes on past one missing item
 
 - When GitHub answers 404 or 410 for one issue or pull request, `study collect` leaves it out, saves its number and the reason in the manifest, and goes on. A resumed run does not ask for it again, and the printed counts say how many items were left out. Any other failure still stops the run.
