@@ -291,6 +291,17 @@ test('osstrich study update reaches the model for a pair, and refuses with no mo
   await assert.rejects(run({ command: 'claude -p' }), /no model named to judge a pair/);
 });
 
+test('study update takes the model from --model with none set', async () => {
+  const cwd = folderOf(AFTER);
+  nodeFs.writeFileSync(path.join(cwd, '.osstrich.json'), JSON.stringify({ agent: { command: 'claude -p' } }));
+  nodeFs.writeFileSync(path.join(cwd, 'old.md'), OLD_WORDS);
+  const asked = [];
+  const exec = async (file, argv) => { asked.push(argv); return { stdout: 'OPPOSITE\n' }; };
+  const deps = { fs: nodeFs, stdout: createSink(), stderr: createSink(), cwd, env: {}, homedir: cwd, exec };
+  assert.equal(await studyRun(['update', 'old.md', '--from', '.', '--out', 'new.md', '--model', 'flag-model'], deps), 0);
+  assert.deepEqual(asked[0].slice(0, 3), ['-p', '--model', 'flag-model']);
+});
+
 test('the check refuses a retired quote whose case is not in the record or is not a member quote', async () => {
   const retired = await updateLearning(OLD_WORDS, AFTER, { judge: async () => true });
   assert.deepEqual(checkLearning(retired, AFTER), []);

@@ -367,6 +367,14 @@ test('an answer that is not the asked shape is refused, never repaired', async (
   assert.equal(await field(standardItems(), wrapped, {}, (report) => report.tests.merged.status), 'pass');
 });
 
+test('createAsk takes the named model over one written into the command', () => {
+  for (const agentCommand of ['claude -p --model other', 'claude -p -m other', 'claude -p --model=other']) {
+    const calls = [];
+    createAsk({ exec: async (file, args) => { calls.push(args); return { stdout: '' }; }, command: agentCommand, model: 'mine', env: {}, cwd: '/x' })('q');
+    assert.deepEqual(calls[0], ['-p', '--model', 'mine', '--tools', '', '--strict-mcp-config'], agentCommand);
+  }
+});
+
 test('createAsk runs claude with every tool off, no extra servers and no web, in the folder given', async () => {
   const calls = [];
   const exec = async (file, args, options) => { calls.push({ file, args, options }); return { stdout: 'answer' }; };
@@ -376,8 +384,8 @@ test('createAsk runs claude with every tool off, no extra servers and no web, in
   assert.deepEqual(calls[0].args, ['-p', '--model', 'stand-in-1', '--tools', '', '--strict-mcp-config']);
   assert.equal(calls[0].options.input, 'the prompt');
   assert.equal(calls[0].options.cwd, '/empty');
-  for (const agentCommand of ['codex exec', 'claude', 'claude -p --model other', 'claude -p -m other', 'claude -p --model=other']) {
-    assert.throws(() => createAsk({ exec, command: agentCommand, model: 'm', env: {}, cwd: '/x' }), /must be `claude -p` with no model of its own/);
+  for (const agentCommand of ['codex exec', 'claude', ]) {
+    assert.throws(() => createAsk({ exec, command: agentCommand, model: 'm', env: {}, cwd: '/x' }), /must be `claude -p`/);
   }
 });
 
