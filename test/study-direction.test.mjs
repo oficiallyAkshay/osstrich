@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkLearning, statesRule, writeLearning } from '../lib/study-learning.mjs';
+import { checkLearning, statesRule, updateLearning, writeLearning } from '../lib/study-learning.mjs';
 import { REPO } from './helpers/study-project.mjs';
 
 const member = { login: 'maya', member: true };
@@ -71,5 +71,26 @@ test('three rejected pull requests that a member closed with one reason label ma
   assert.match(section(text, 3), /out of scope/);
   assert.match(section(text, 3), /claim: reject:label-out-of-scope/);
   assert.doesNotMatch(section(text, 3), /claim: reject:label-bug/);
+  assert.deepEqual(checkLearning(text, record), []);
+});
+
+test('an update keeps a seen direction lesson while its cases still point at the milestone and drops it when they move on', async () => {
+  const toward = (n, milestone) => base('issue', n, at(1, n), { milestone, events: [{ type: 'milestoned', at: at(1, n + 1), by: member, milestone: 'v3' }] });
+  const later = (items) => ({ ...recordOf(items), manifest: { repo: REPO, until: '2025-03-01T00:00:00Z', complete: true } });
+  const first = { ...recordOf([1, 2, 3].map((n) => toward(n, 'v3'))), manifest: { repo: REPO, until: '2025-02-01T00:00:00Z', complete: true } };
+  const text = writeLearning(first);
+  assert.match(section(await updateLearning(text, later([1, 2, 3].map((n) => toward(n, 'v3')))), 4), /claim: direction:milestone-v3/);
+  assert.doesNotMatch(section(await updateLearning(text, later([1, 2, 3].map((n) => toward(n, 'v9')))), 4), /claim: direction:milestone-v3/);
+});
+
+test('three pull requests a member closed as not planned make a seen lesson for section 3', () => {
+  const dropped = (n) => base('pull', n, at(1, n), {
+    state: 'closed',
+    events: [{ type: 'closed', at: at(1, n + 1), by: member, reason: 'not_planned' }],
+    pull: { merged: false, mergedAt: null, size: { additions: 5, deletions: 1, changedFiles: 1 }, files: [], reviews: [], reviewComments: [] },
+  });
+  const record = recordOf([dropped(1), dropped(2), dropped(3)]);
+  const text = writeLearning(record);
+  assert.match(section(text, 3), /closed 3 of 3 rejected pull requests as not planned/);
   assert.deepEqual(checkLearning(text, record), []);
 });
