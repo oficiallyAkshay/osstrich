@@ -24,7 +24,7 @@ Commands:
   env list                         show which env vars osstrich reads (never values)
   env set <NAME> [value]           set one env var (via dotenvx when detected)
   status --out <path> [--run <id>] show the phases of a run in that folder
-  study collect <owner/repo> --out <folder> [--until <date>] [--limit <n>] [--cited <file>] [--sources <file>]
+  study collect <owner/repo> --out <folder> [--until <date>] [--limit <n>] [--jobs <n>] [--cited <file>] [--sources <file>]
                                    save a project's decision record for study (read only)
   study write --from <folder> --out <file> [--issues-only]
                                    turn that record into a learning file; every lesson has a source
