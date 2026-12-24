@@ -271,3 +271,32 @@ test('update, write and check refuse the wrong arguments with the usage', async 
     assert.match(deps.stderr.text, /osstrich study update <file> --from <folder>/);
   }
 });
+
+test('osstrich study update reaches the model for a pair, and refuses with no model named', async () => {
+  const run = async (agent) => {
+    const cwd = folderOf(AFTER);
+    nodeFs.writeFileSync(path.join(cwd, '.osstrich.json'), JSON.stringify({ agent }));
+    nodeFs.writeFileSync(path.join(cwd, 'old.md'), OLD_WORDS);
+    const asked = [];
+    const exec = async (file, argv, options) => { asked.push({ file, argv, input: options.input }); return { stdout: 'OPPOSITE\n' }; };
+    const deps = { fs: nodeFs, stdout: createSink(), stderr: createSink(), cwd, env: {}, homedir: cwd, exec };
+    return { code: await studyRun(['update', 'old.md', '--from', '.', '--out', 'new.md'], deps), asked, cwd };
+  };
+  const done = await run({ command: 'claude -p', model: 'stand-in-1' });
+  assert.equal(done.code, 0);
+  assert.equal(done.asked.length, 1);
+  assert.equal(done.asked[0].file, 'claude');
+  assert.match(done.asked[0].input, /We no longer need a changelog entry/);
+  assert.match(nodeFs.readFileSync(path.join(done.cwd, 'new.md'), 'utf8'), /Retired lessons/);
+  await assert.rejects(run({ command: 'claude -p' }), /no model named to judge a pair/);
+});
+
+test('the check refuses a retired quote whose case is not in the record or is not a member quote', async () => {
+  const retired = await updateLearning(OLD_WORDS, AFTER, { judge: async () => true });
+  assert.deepEqual(checkLearning(retired, AFTER), []);
+  const other = retired.replace(/(?<head>retired:[^\n]*\n {2}source: )[^\n]*/, '$<head>https://github.com/acme/widgets/issues/999 comment 1');
+  assert.notEqual(other, retired);
+  assert.match(checkLearning(other, AFTER).join('\n'), /case that ended it is not in the record/);
+  const wrong = retired.replace(/quote: "[^\n]*"/, 'quote: "Something nobody said."');
+  assert.match(checkLearning(wrong, AFTER).join('\n'), /not a quote by a member, word for word/);
+});
