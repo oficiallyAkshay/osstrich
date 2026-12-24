@@ -124,6 +124,14 @@ test('without until every item, event and time is kept, and a missing time reads
   assert.equal(readJson(out, 'items/issue-6.json').title, 'Renamed LATER');
 });
 
+test('a token without the read:project scope skips the roadmap boards and collects the rest', async () => {
+  const scope = createRecordedGh({ hooks: { before(call) { if (call === 'graphql projectsV2') { throw Object.assign(new Error('x'), { exitCode: 1, stdout: '', stderr: "gh: Your token has not been granted the required scopes ['read:project']" }); } } } });
+  const manifest = await collect(tmp(), scope);
+  assert.deepEqual(manifest.direction, { milestones: 2, releases: 1, boards: 0, discussions: 2 });
+  const broken = createRecordedGh({ hooks: { before(call) { if (call === 'graphql projectsV2') { throw Object.assign(new Error('x'), { exitCode: 1, stdout: '', stderr: 'gh: Server Error (HTTP 500)' }); } } } });
+  await assert.rejects(collect(tmp(), broken), /500/);
+});
+
 test('direction sources: milestones, releases, public boards and member discussions, as of the day', async () => {
   const out = tmp();
   const manifest = await collect(out, createRecordedGh());
