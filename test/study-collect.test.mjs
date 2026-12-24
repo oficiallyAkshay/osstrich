@@ -347,3 +347,24 @@ test('the first text is the oldest edit, the body itself when never edited, and 
   assert.equal(shape(null), null);
   assert.equal(shape([{ editedAt: '2025-02-01T11:00:00Z', diff: null }]), null);
 });
+
+test('jobs: items are read in parallel and the saved folder matches a one-at-a-time run', async () => {
+  const single = tmp();
+  const many = tmp();
+  await collect(single, createRecordedGh(), { jobs: 1 });
+  const recorded = createRecordedGh();
+  let active = 0;
+  let peak = 0;
+  const exec = async (...args) => {
+    active += 1;
+    peak = Math.max(peak, active);
+    await new Promise((resolve) => { setImmediate(resolve); });
+    try { return await recorded.exec(...args); } finally { active -= 1; }
+  };
+  await collect(many, { exec }, { jobs: 4 });
+  assert.ok(peak > 1, `calls overlapped (peak ${peak})`);
+  assert.deepEqual(tree(many), tree(single));
+  for (const file of tree(single)) {
+    assert.deepEqual(readJson(many, file), readJson(single, file));
+  }
+});
