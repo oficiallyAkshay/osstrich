@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import nodeFs from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { collectStudy, createGh, normalizeUntil, parseCited, parseSources, shapePage } from '../lib/study-collect.mjs';
+import { collectStudy, createGh, shapeItem, normalizeUntil, parseCited, parseSources, shapePage } from '../lib/study-collect.mjs';
 import { run as studyRun } from '../lib/commands/study.mjs';
 import { main, USAGE, buildDeps } from '../bin/osstrich.mjs';
 import { OsstrichError } from '../lib/errors.mjs';
@@ -53,6 +53,7 @@ test('until: titles, bodies, labels, closings, links and comments are as of the 
   assert.equal(six.body, null);
   assert.equal(six.bodyEditedLater, '2025-03-06T10:00:00Z');
   assert.deepEqual(six.bodyEdits, [{ at: '2025-02-19T10:00:00Z', by: { login: 'ghost', member: false } }]);
+  assert.equal(six.bodyFirst, 'First body six');
   assert.deepEqual(six.labels, ['bug']);
   assert.deepEqual(six.comments.map((c) => [c.id, c.body, c.editedLater]), [[60, 'Kept comment', null], [61, null, '2025-03-06T09:00:00Z']]);
   assert.equal(six.comments[0].editedAt, '2025-02-19T12:00:00Z');
@@ -67,6 +68,8 @@ test('until: titles, bodies, labels, closings, links and comments are as of the 
   assert.deepEqual([four.labels, four.assignees, four.milestone], [['bug'], ['kim'], 'v1']);
   assert.equal(four.bodyEdits, 'unknown');
   assert.equal(four.bodyEditedLater, 'unknown');
+  assert.equal(four.bodyFirst, null);
+  assert.equal(readJson(out, 'items/pull-7.json').bodyFirst, null, 'a cut edit list gives no first text');
   assert.equal(four.body, null);
   assert.equal(four.author.member, false);
 
@@ -324,4 +327,15 @@ test('osstrich study collect with no optional flag reads everything, and a day b
   const early = commandDeps();
   assert.equal(await studyRun(['collect', REPO, '--until', '2000-01-01', '--out', 'early'], early.deps), 0);
   assert.match(early.deps.stdout.text, /^read: issues open 0, closed 0; pull requests open 0, merged 0, rejected 0$/m);
+});
+
+test('the first text is the oldest edit, the body itself when never edited, and unreadable when GitHub gave no text', () => {
+  const people = { note: () => 0, who: (login) => ({ login, member: false }) };
+  const row = { number: 1, user: { login: 'zed' }, author_association: 'NONE', created_at: '2025-02-01T10:00:00Z', updated_at: '2025-02-02T10:00:00Z', title: 'T', body: 'Now' };
+  const shape = (edits) => shapeItem({ repo: REPO, row, timeline: [], edits, pull: null, files: null, reviewComments: null, until: UNTIL, people }).bodyFirst;
+  assert.equal(shape([{ editedAt: '2025-02-02T10:00:00Z', diff: 'Second' }, { editedAt: '2025-02-01T11:00:00Z', diff: 'First' }]), 'First');
+  assert.equal(shape([{ editedAt: '2025-02-01T11:00:00Z', diff: 'First' }, { editedAt: '2025-02-02T10:00:00Z', diff: 'Second' }]), 'First');
+  assert.equal(shape([]), 'Now');
+  assert.equal(shape(null), null);
+  assert.equal(shape([{ editedAt: '2025-02-01T11:00:00Z', diff: null }]), null);
 });

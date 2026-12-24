@@ -20,7 +20,7 @@ const SECRETS = ['COMMENT-SECRET', 'LABEL-SECRET', 'REVIEW-SECRET', 'ASSIGNEE-SE
 
 const base = (kind, number, extra = {}) => ({
   repo: REPO, kind, number, author: { login: `user${number}`, member: false }, createdAt: at(number), title: `Title ${number}`, titleEdits: [],
-  body: `Body ${number}`, bodyEditedLater: null, bodyEdits: [], state: 'open', closedAt: null, closeReason: null, closedByPullRequest: null,
+  body: `Body ${number}`, bodyEditedLater: null, bodyEdits: [], bodyFirst: `Body ${number}`, state: 'open', closedAt: null, closeReason: null, closedByPullRequest: null,
   labels: ['LABEL-SECRET'], assignees: [], milestone: null, pinned: false, events: [], links: [],
   comments: [{ id: 1, author: { login: 'maya', member: true }, at: at(number, 11), editedAt: null, editedLater: null, body: 'COMMENT-SECRET' }],
   ...extra,
@@ -143,24 +143,27 @@ test('test 1 is too small below 30 pull requests, and exactly 30 is enough', asy
   assert.notEqual(enough.report.tests.merged.status, 'too small');
 });
 
-test('test 1 takes the newest 30 closed, leaves out edited ones and counts them, and skips frequent authors', async () => {
+test('test 1 takes the newest 30 closed, reads edited ones as first written, leaves out those it cannot read, and skips frequent authors', async () => {
   const items = standardItems().filter((item) => item.kind !== 'pull' || item.number > 3);
   const edit = (n, how) => { items[items.findIndex((i) => i.kind === 'pull' && i.number === n)] = pull(n, { merged: true, extra: how }); };
   edit(10, { titleEdits: [{ at: at(10), by: { login: 'x', member: false }, from: 'a', to: 'b' }] });
-  edit(11, { bodyEdits: [{ at: at(11), by: { login: 'x', member: false } }] });
-  edit(12, { bodyEdits: 'unknown' });
-  edit(13, { bodyEditedLater: at(40), body: null });
+  edit(11, { bodyEdits: [{ at: at(11), by: { login: 'x', member: false } }], bodyFirst: 'First 11' });
+  edit(12, { bodyEdits: 'unknown', bodyFirst: null });
+  edit(13, { bodyEditedLater: at(40), body: null, bodyFirst: null });
   // Author with 4 closed pull requests is no occasional outsider; a member and a bot are no outsiders at all.
   for (const n of [14, 15, 16, 17]) {edit(n, { author: { login: 'busy', member: false } });}
   edit(18, { author: { login: 'maya', member: true } });
   edit(19, { author: { login: 'robot[bot]', member: null } });
   const narrow = learningFile().replace('lines 1-100', 'lines 1-10');
   const { report, out } = await go(items, standIn(helpful), { file: narrow });
-  assert.equal(report.tests.merged.leftOut.edited, 4);
+  assert.equal(report.tests.merged.leftOut.edited, 2);
   const hidden = JSON.parse(nodeFs.readFileSync(out, 'utf8')).hidden.test1;
   const numbers = hidden.items.map((v) => v.number);
-  assert.equal(numbers.length, 23);
-  for (const n of [10, 11, 12, 13, 14, 15, 16, 17, 18, 19]) {assert.equal(numbers.includes(n), false, `pull request ${n} is left out`);}
+  assert.equal(numbers.length, 25);
+  const shown = (n) => hidden.items.find((v) => v.number === n);
+  assert.deepEqual([shown(10).title, shown(11).body], ['a', 'First 11']);
+  assert.equal(JSON.stringify(hidden).includes('Title 11 edited'), false);
+  for (const n of [12, 13, 14, 15, 16, 17, 18, 19]) {assert.equal(numbers.includes(n), false, `pull request ${n} is left out`);}
   assert.equal(report.tests.merged.status, 'too small');
   // With 36 eligible, the 30 newest are taken: the oldest 6 are not.
   const sealed = await go(standardItems(), standIn(helpful));
@@ -176,7 +179,7 @@ test('test 2 is too small below 40 issues, counts the team\'s apart and leaves o
   const exact = await go(keep(40), standIn(helpful));
   assert.equal(exact.report.tests.picks.items, MIN_ISSUES);
   assert.equal(exact.report.tests.picks.status, 'pass');
-  const edited = keep(43).map((item) => (item.number === 101 || item.number === 102 ? { ...item, titleEdits: [{}] } : item));
+  const edited = keep(43).map((item) => (item.number === 101 || item.number === 102 ? { ...item, titleEdits: [{ from: 'First' }], bodyEdits: [{}], bodyFirst: null } : item));
   const result = await go(edited, standIn(helpful));
   assert.deepEqual(result.report.tests.picks.leftOut, { edited: 2, filedByTeam: 1 });
   assert.equal(result.report.tests.picks.items, 41);
