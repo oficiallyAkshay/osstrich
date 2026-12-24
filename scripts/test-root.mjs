@@ -12,7 +12,9 @@ import path from "node:path";
 
 export const ROOT_PREFIX = "osstrich-run-";
 
-/** True while a process with this id exists (signal 0 only probes). */
+/**
+ * True while a process with this id exists (signal 0 only probes).
+ */
 export function pidAlive(pid) {
 	try {
 		process.kill(pid, 0);
@@ -23,7 +25,9 @@ export function pidAlive(pid) {
 	}
 }
 
-/** Make this run's root inside `base` and return its path. */
+/**
+ * Make this run's root inside `base` and return its path.
+ */
 export function createRoot(base, pid = process.pid) {
 	const root = path.join(base, `${ROOT_PREFIX}${pid}`);
 	fs.rmSync(root, { force: true, recursive: true });
@@ -31,15 +35,16 @@ export function createRoot(base, pid = process.pid) {
 	return root;
 }
 
-/** Remove every root in `base` whose process is gone; return their names. */
+/**
+ * Remove every root in `base` whose process is gone; return their names.
+ */
 export function sweepDeadRoots(base, alive = pidAlive) {
 	const removed = [];
 	for (const name of fs.readdirSync(base)) {
-		const match = new RegExp(`^${ROOT_PREFIX}(\\d+)$`, "v").exec(name);
-		if (match && !alive(Number(match[1]))) {
-			fs.rmSync(path.join(base, name), { force: true, recursive: true });
-			removed.push(name);
-		}
+		const match = new RegExp(String.raw`^${ROOT_PREFIX}(\d+)$`, "v").exec(name);
+		if (!match || alive(Number(match[1]))) continue;
+		fs.rmSync(path.join(base, name), { force: true, recursive: true });
+		removed.push(name);
 	}
 	return removed;
 }
