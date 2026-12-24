@@ -54,6 +54,16 @@ jobs:
           curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" | tar -xz -C "$RUNNER_TEMP" gitleaks
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - run: npm test
+      # The run keeps all its folders in one root and removes it at the end,
+      # so nothing of it may be left in the temp folder.
+      - name: no test folder left
+        run: |
+          left=$(find "${RUNNER_TEMP}" /tmp -maxdepth 1 -name 'osstrich-*' | sort -u)
+          if [ -n "${left}" ]; then
+            echo "left behind by the test run:" >&2
+            echo "${left}" >&2
+            exit 1
+          fi
 
       # One report per run, so only the newest leg uploads. The upload is
       # tokenless: it authenticates with the job's OIDC identity, which
