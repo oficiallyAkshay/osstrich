@@ -148,7 +148,7 @@ test('sources and cited pages: text, address, author, team, date; no provable da
   assert.deepEqual(pages.map((p) => p.address), ['https://example.org/edited', 'https://example.org/forum', 'https://example.org/roadmap-post']);
   const [edited, forum, post] = pages;
   assert.deepEqual([post.author, post.authorOnTeam, post.date], ['maya', true, '2025-02-14T10:00:00Z']);
-  assert.equal(post.text, 'Plans & goals We take <small> steps.');
+  assert.equal(post.text, 'Plans & goals We plan to take <small> steps.');
   assert.deepEqual([forum.author, forum.authorOnTeam, forum.date], [null, null, '2025-02-20T10:00:00Z']);
   assert.deepEqual([edited.authorOnTeam, edited.text, edited.editedLater], [null, null, '2025-03-09T10:00:00Z']);
   const reasons = Object.fromEntries(manifest.pages.filter((p) => !p.saved).map((p) => [p.address.split('/').pop(), p.reason]));
