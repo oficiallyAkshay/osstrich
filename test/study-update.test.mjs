@@ -250,7 +250,7 @@ test('osstrich study update with no ours file exits 0 and writes a file that pas
 test('osstrich study update collects the items the file cites when the record lacks them, and then goes on', async () => {
   const recorded = createRecordedGh();
   const dir = nodeFs.mkdtempSync(path.join(tmpdir(), 'osstrich-update-collect-'));
-  const deps = { fs: nodeFs, exec: recorded.exec, fetch: async () => ({ ok: false, status: 404, text: async () => '' }), sleep: async () => {}, now: () => 0, stdout: createSink(), stderr: createSink(), cwd: dir };
+  const deps = { fs: nodeFs, exec: recorded.exec, fetch: async () => ({ ok: false, status: 404, text: async () => '' }), sleep: () => Promise.resolve(), now: () => 0, stdout: createSink(), stderr: createSink(), cwd: dir };
   assert.equal(await studyRun(['collect', REPO, '--until', '2025-03-01', '--out', 'study'], deps), 0, deps.stderr.text);
   const record = loadRecord(nodeFs, path.join(dir, 'study'));
   const old = writeLearning(record).replace('day: 2025-03-01', 'day: 2025-02-01').replace('  confidence: seen\n', () => '  confidence: seen\n  counter: https://github.com/acme/gears/issues/2\n');
