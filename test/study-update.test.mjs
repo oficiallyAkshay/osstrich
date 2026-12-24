@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import nodeFs from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { checkLearning, loadRecord, updateLearning, writeLearning } from '../lib/study-learning.mjs';
+import { checkLearning, judgeWith, loadRecord, updateLearning, writeLearning } from '../lib/study-learning.mjs';
 import { run as studyRun } from '../lib/commands/study.mjs';
 import { main } from '../bin/osstrich.mjs';
 import { OsstrichError } from '../lib/errors.mjs';
 import { createSink } from './helpers/fake-io.mjs';
-import { REPO } from './helpers/study-project.mjs';
+import { REPO, createRecordedGh } from './helpers/study-project.mjs';
 
 const member = { login: 'maya', member: true };
 const outsider = { login: 'sam', member: false };
@@ -48,9 +48,9 @@ const section = (text, n) => new RegExp(String.raw`## ${n}\. [^\n]*\n(?<body>[^]
 const OUR_ITEM = base('pull', 51, at(2, 9), { author: member, state: 'open', pull: { merged: false, mergedAt: null, size: null, files: null, reviews: [], reviewComments: [] }, comments: [{ id: 510, author: member, at: at(2, 20), body: 'Thanks, please split this up.' }] });
 const WITH_OURS = recordOf('2025-03-01', [...secondHalf(), OUR_ITEM]);
 const OLD = writeLearning(FIRST);
-const NEW = updateLearning(OLD, SECOND);
+const NEW = await updateLearning(OLD, SECOND);
 
-test('the first half gives the habits the second half then changes', () => {
+test('the first half gives the habits the second half then changes', async () => {
   assert.deepEqual(checkLearning(OLD, FIRST), []);
   assert.match(section(OLD, 1), /Issues are taken up mostly when a member labels it: 3 of 3 taken issues/);
   assert.match(section(OLD, 2), /A merged pull request comes with no test file: 3 of 3 merged\./);
@@ -58,7 +58,7 @@ test('the first half gives the habits the second half then changes', () => {
   assert.match(section(OLD, 3), /No evidence/);
 });
 
-test('the second half adds a lesson, strengthens one, and retires one on newer cases and one on a newer member statement', () => {
+test('the second half adds a lesson, strengthens one, and retires one on newer cases that flip its claim', async () => {
   assert.deepEqual(checkLearning(NEW, SECOND), []);
   assert.match(section(NEW, 3), /A pull request a member closes unmerged is closed with no word from a member: 3 of 3 closed\./);
   assert.match(section(NEW, 1), /4 taken issues[^]*case: .*issues\/4/);
@@ -69,41 +69,44 @@ test('the second half adds a lesson, strengthens one, and retires one on newer c
   const { retired } = /## Retired lessons\n(?<retired>[^]*)$/.exec(NEW).groups;
   assert.match(retired, /- A merged pull request comes with no test file: 3 of 3 merged\.\n {2}retired: 2025-03-01\n {2}claim: fix-tests:without\n {2}case: https:\/\/github\.com\/acme\/widgets\/pull\/16\n/);
   assert.doesNotMatch(retired.split('- Merged titles', 1)[0], /no longer|any ?more|quote:/i);
-  // a newer member statement that touches a lesson ends it, with the words that ended it
-  assert.match(section(NEW, 6), /No evidence/);
-  assert.match(retired, /- Merged titles are plain sentences with no type prefix: 3 of 3 merged\.\n {2}retired: 2025-03-01\n {2}claim: title-style:plain\n {2}source: https:\/\/github\.com\/acme\/widgets\/pull\/13 comment 130\n {2}quote: "We now want a type prefix on every title, please\."/);
-  assert.doesNotMatch(NEW, /A member states an expectation \(on pull request 13\)/);
+  // a counted lesson is retired only when newer cases flip its claim: a member's statement never ends it, judge or none
+  assert.match(section(NEW, 6), /Merged titles are plain sentences with no type prefix: \d of \d merged\./);
+  assert.doesNotMatch(retired, /title-style/);
+  assert.match(section(NEW, 6), /A member states an expectation \(on pull request 13\): We now want a type prefix on every title, please\./);
+  const yes = await updateLearning(OLD, SECOND, { judge: async () => true });
+  assert.doesNotMatch(yes, /retired: .*\n {2}claim: title-style/);
+  assert.deepEqual(checkLearning(yes, SECOND), []);
 });
 
-test('a second run with the same record changes nothing, and so does a run on the file it wrote', () => {
-  assert.equal(updateLearning(NEW, SECOND), NEW);
-  assert.equal(updateLearning(NEW, SECOND, { ours: [{ repo: REPO, number: 99 }] }), NEW);
-  assert.equal(updateLearning(OLD, FIRST), OLD);
+test('a second run with the same record changes nothing, and so does a run on the file it wrote', async () => {
+  assert.equal(await updateLearning(NEW, SECOND), NEW);
+  assert.equal(await updateLearning(NEW, SECOND, { ours: [{ repo: REPO, number: 99 }] }), NEW);
+  assert.equal(await updateLearning(OLD, FIRST), OLD);
   // the retired lesson stays retired when the next record still holds its three cases
   const later = recordOf('2025-04-01', [...secondHalf(), issue(5, at(3, 20))]);
-  const third = updateLearning(NEW, later);
+  const third = await updateLearning(NEW, later);
   assert.deepEqual(checkLearning(third, later), []);
-  assert.doesNotMatch(section(third, 6), /plain sentences/);
+  assert.match(section(third, 6), /plain sentences/);
   assert.match(third, /## Retired lessons\n[^]*- A merged pull request comes with no test file/);
   assert.match(section(third, 1), /used: 2/);
   assert.doesNotMatch(section(third, 2), /no test file/);
 });
 
-test('an answer to one of our own items reaches the file, marked as ours', () => {
+test('an answer to one of our own items reaches the file, marked as ours', async () => {
   const withOurs = WITH_OURS;
-  const plain = updateLearning(OLD, withOurs);
+  const plain = await updateLearning(OLD, withOurs);
   assert.match(plain, /A member sets a limit on size \(on pull request 51\): Thanks, please split this up\./);
   assert.doesNotMatch(plain, /ours: yes/);
-  const marked = updateLearning(OLD, withOurs, { ours: [{ repo: REPO, number: 51 }] });
+  const marked = await updateLearning(OLD, withOurs, { ours: [{ repo: REPO, number: 51 }] });
   assert.deepEqual(checkLearning(marked, withOurs), []);
   assert.match(marked, /- A member sets a limit on size \(on our pull request 51\): Thanks, please split this up\.\n {2}confidence: stated\n {2}newest: 2025-02-20\n {2}ours: yes\n/);
-  assert.equal(updateLearning(marked, withOurs, { ours: [{ repo: REPO, number: 51 }] }), marked);
+  assert.equal(await updateLearning(marked, withOurs, { ours: [{ repo: REPO, number: 51 }] }), marked);
   // a statement that touches no lesson stays an active lesson
   const quiet = recordOf('2025-03-01', [...secondHalf(), { ...OUR_ITEM, comments: [say(511, at(2, 21), 'We do not want that label, please drop it.')] }]);
-  assert.match(updateLearning(OLD, quiet), /^- A member states an expectation \(on pull request 51\): We do not want that label, please drop it\.$/m);
+  assert.match(await updateLearning(OLD, quiet), /^- A member states an expectation \(on pull request 51\): We do not want that label, please drop it\.$/m);
 });
 
-test('a full file drops its least used and oldest lessons first and still passes the check', () => {
+test('a full file drops its least used and oldest lessons first and still passes the check', async () => {
   const crowd = base('issue', 60, at(1, 1), { comments: Array.from({ length: 90 }, (_, i) => say(i + 1, at(1, 1 + i), `Please keep thought ${i + 1} short.`)) });
   const empty = recordOf('2025-01-01', []);
   const lines = Array.from({ length: 85 }, (_, i) => {
@@ -113,7 +116,7 @@ test('a full file drops its least used and oldest lessons first and still passes
   const old = writeLearning(empty).replace(/- No evidence[^\n]*\n(?=\n## 2\.)/, () => `${lines.join('\n')}\n`);
   assert.ok(old.split('\n').length > 400);
   const record = recordOf('2025-06-01', [crowd]);
-  const result = updateLearning(old, record);
+  const result = await updateLearning(old, record);
   assert.ok(result.split('\n').length - 1 <= 400);
   assert.deepEqual(checkLearning(result, record), []);
   assert.match(result, /thought 1 short\./);
@@ -122,47 +125,86 @@ test('a full file drops its least used and oldest lessons first and still passes
   assert.match(result, /thought 90 short\./);
 });
 
-test('it refuses, and names the gaps, when the record lacks a source the file cites', () => {
+test('it refuses, and names the gaps, when the record lacks a source the file cites', async () => {
   const without = recordOf('2025-03-01', secondHalf().filter((item) => item.number !== 2));
-  assert.throws(() => updateLearning(OLD, without), (error) => error instanceof OsstrichError && /lacks what the file cites: .*issues\/2/.test(error.message) && /--cited/.test(error.hint));
+  await assert.rejects(() => updateLearning(OLD, without), (error) => error instanceof OsstrichError && /lacks what the file cites: .*issues\/2/.test(error.message) && /--cited/.test(error.hint));
   const sourceless = recordOf('2025-04-01', secondHalf().filter((item) => item.number !== 13));
-  assert.throws(() => updateLearning(NEW, sourceless), /pull\/13 comment 130/);
-  assert.throws(() => updateLearning(OLD, recordOf('2025-03-01', [])), /issues\/1/);
+  await assert.rejects(() => updateLearning(NEW, sourceless), /pull\/13 comment 130/);
+  await assert.rejects(() => updateLearning(OLD, recordOf('2025-03-01', [])), /issues\/1/);
 });
 
-test('a quote with no source in the old file is ignored', () => {
+test('a quote with no source in the old file is ignored', async () => {
   const odd = OLD.replace('  confidence: seen\n  claim: pick-route:labeled\n  newest: 2025-01-07', () => '  confidence: seen\n  quote: "orphan"\n  claim: pick-route:labeled\n  newest: 2025-01-07');
   assert.notEqual(odd, OLD);
-  assert.equal(updateLearning(odd, SECOND), NEW);
-  const unquoted = NEW.replace('quote: "We now want a type prefix on every title, please."', () => 'quote: nonsense');
-  const later = recordOf('2025-04-01', secondHalf());
-  assert.match(updateLearning(unquoted, later), /^ {2}quote: ""$/m);
+  assert.equal(await updateLearning(odd, SECOND), NEW);
 });
 
-test('it refuses a file of another project, a file with no form, and a record older than the file', () => {
+test('it refuses a file of another project, a file with no form, and a record older than the file', async () => {
   const other = { ...SECOND, manifest: { ...SECOND.manifest, repo: 'acme/other' } };
-  assert.throws(() => updateLearning(OLD, other), /not a learning file of acme\/other/);
-  assert.throws(() => updateLearning(OLD.replace('form: full', 'form: odd'), SECOND), /not a learning file/);
-  assert.throws(() => updateLearning(OLD.replace(/^day: .*\n/m, ''), SECOND), /not a learning file/);
-  assert.throws(() => updateLearning(NEW, FIRST), /older than the file of 2025-03-01/);
+  await assert.rejects(() => updateLearning(OLD, other), /not a learning file of acme\/other/);
+  await assert.rejects(() => updateLearning(OLD.replace('form: full', 'form: odd'), SECOND), /not a learning file/);
+  await assert.rejects(() => updateLearning(OLD.replace(/^day: .*\n/m, ''), SECOND), /not a learning file/);
+  await assert.rejects(() => updateLearning(NEW, FIRST), /older than the file of 2025-03-01/);
 });
 
-test('the check refuses a retired lesson without the words that ended it', () => {
-  const quoted = 'quote: "We now want a type prefix on every title, please."';
-  assert.match(checkLearning(NEW.replace(quoted, 'quote: "We mind"'), SECOND).join('\n'), /retired, .*not a quote by a member, word for word/);
-  assert.match(checkLearning(NEW.replace(quoted, 'quote: nonsense'), SECOND).join('\n'), /word for word/);
-  assert.match(checkLearning(NEW.replace(/ {2}quote: .*\n/, ''), SECOND).join('\n'), /word for word/);
-  assert.match(checkLearning(NEW.replace(/ {2}source: .*pull\/13 comment 130\n/, ''), SECOND).join('\n'), /the case that ended it is not in the record/);
-  // a lesson ended by newer cases names a case in which a member decided
-  const undecided = structuredClone(SECOND);
-  undecided.items.get(`${REPO}/pull-16`).events = [];
-  assert.match(checkLearning(NEW, undecided).join('\n'), /retired, .*no member decided in it/);
-  assert.match(checkLearning(NEW.replace('claim: fix-tests:without\n  case: https://github.com/acme/widgets/pull/16', 'claim: fix-tests:without\n  case: https://github.com/acme/widgets/pull/99'), SECOND).join('\n'), /not in the record, or no member decided/);
-  assert.match(checkLearning(NEW.replace('comment 130', 'comment 999'), SECOND).join('\n'), /the case that ended it is not in the record/);
-  assert.match(checkLearning(NEW.replace('retired: 2025-03-01', 'retired: 2025-04-01'), SECOND).join('\n'), /the day it was retired/);
-  const noMember = structuredClone(SECOND);
-  noMember.items.get(`${REPO}/pull-13`).comments[0].author.member = false;
-  assert.match(checkLearning(NEW, noMember).join('\n'), /retired, .*word for word/);
+const WORDS = [issue(1, at(1, 5)), issue(2, at(1, 6)), issue(3, at(1, 7))];
+const rule = (id, when, body, author = member) => ({ id, author, at: when, body });
+const withWords = (until, comments) => recordOf(until, [...WORDS.slice(0, 2), { ...WORDS[2], comments }]);
+const BEFORE = withWords('2025-02-01', [rule(300, at(1, 8), 'Please always add a changelog entry to every change.')]);
+const AFTER = withWords('2025-03-01', [rule(300, at(1, 8), 'Please always add a changelog entry to every change.'), rule(301, at(2, 20), 'We no longer need a changelog entry for any change.')]);
+const OLD_WORDS = writeLearning(BEFORE);
+
+test('a quoted lesson is retired only when the judge says the newer statement is the opposite, and the pair is given', async () => {
+  assert.match(OLD_WORDS, /Please always add a changelog entry to every change\./);
+  const pairs = [];
+  const retiredNow = await updateLearning(OLD_WORDS, AFTER, { judge: async (pair) => { pairs.push(pair); return true; } });
+  assert.deepEqual(pairs.map((p) => Object.keys(p).sort()), [['lesson', 'statement']]);
+  assert.match(pairs[0].lesson, /Please always add a changelog entry/);
+  assert.match(pairs[0].statement, /We no longer need a changelog entry/);
+  assert.match(retiredNow, /## Retired lessons\n- A member states an expectation[^\n]*always add a changelog[^]*retired: 2025-03-01\n {2}source: [^\n]*comment 301\n {2}quote: "We no longer need a changelog entry for any change\."/);
+  assert.deepEqual(checkLearning(retiredNow, AFTER), []);
+  // the judge says no, or there is none: the old lesson stays and the new words are a lesson beside it
+  for (const options of [{ judge: async () => false }, {}]) {
+    const kept = await updateLearning(OLD_WORDS, AFTER, options);
+    assert.doesNotMatch(kept, /Retired lessons/);
+    assert.match(kept, /always add a changelog entry to every change/);
+    assert.match(kept, /We no longer need a changelog entry for any change\./);
+  }
+});
+
+test('the judge reads one pair and counts only the one word OPPOSITE', async () => {
+  const asked = [];
+  const answer = (reply) => judgeWith(async (text) => { asked.push(text); return reply; });
+  assert.equal(await answer(' Opposite.\n')({ lesson: 'First thing.', statement: 'Second thing.' }), true);
+  assert.match(asked[0], /First: First thing\.\nSecond: Second thing\./);
+  assert.equal(await answer('SAME')({ lesson: 'a', statement: 'b' }), false);
+  assert.equal(await answer('It is not OPPOSITE at all')({ lesson: 'a', statement: 'b' }), false);
+});
+
+test('a direction lesson older than 6 months on the update day is dropped, one inside the window stays', async () => {
+  const page = (address, date, text) => ({ address, author: 'maya', authorOnTeam: true, date, text });
+  const first = { ...recordOf('2025-06-01', firstHalf()), pages: [page('https://acme.test/old', '2025-04-01', 'We plan to rewrite the importer next.'), page('https://acme.test/new', '2025-05-20', 'We plan to support dark themes next.')] };
+  const old = writeLearning(first);
+  assert.match(old, /rewrite the importer/);
+  assert.match(old, /support dark themes/);
+  const later = { ...first, manifest: { ...first.manifest, until: '2025-11-01T00:00:00Z' } };
+  const result = await updateLearning(old, later);
+  assert.doesNotMatch(result, /rewrite the importer/);
+  assert.doesNotMatch(result, /Retired lessons[^]*rewrite the importer/);
+  assert.match(result, /support dark themes/);
+  assert.deepEqual(checkLearning(result, later), []);
+  const check = await updateLearning(old, { ...first, manifest: { ...first.manifest, until: '2025-12-15T00:00:00Z' } });
+  assert.doesNotMatch(check, /support dark themes/);
+  assert.match(section(check, 4), /No evidence/);
+});
+
+test('a maintainer answer on an item of ours can retire a quoted lesson, and is marked ours', async () => {
+  const ours = [{ repo: REPO, number: 3 }];
+  const result = await updateLearning(OLD_WORDS, AFTER, { ours, judge: async () => true });
+  assert.match(result, /Retired lessons/);
+  assert.deepEqual(checkLearning(result, AFTER), []);
+  const marked = await updateLearning(OLD_WORDS, AFTER, { ours, judge: async () => false });
+  assert.match(marked, /\(on our issue 3\): We no longer need a changelog entry for any change\.\n[^]*ours: yes/);
 });
 
 // ----- the command ---------------------------------------------------------
@@ -199,13 +241,27 @@ test('osstrich study update writes the new file, which passes study check, and a
   assert.equal(loadRecord(nodeFs, cwd).manifest.until.slice(0, 10), '2025-03-01');
 });
 
-test('osstrich study update with no ours file, and a refused record, exit as described', async () => {
+test('osstrich study update with no ours file exits 0 and writes a file that passes the check', async () => {
   const { cwd, deps } = setup();
   assert.equal(await studyRun(['update', 'old.md', '--from', '.', '--out', 'new.md'], deps), 0);
   assert.deepEqual(checkLearning(nodeFs.readFileSync(path.join(cwd, 'new.md'), 'utf8'), WITH_OURS), []);
-  nodeFs.rmSync(path.join(cwd, 'items/issue-2.json'));
-  assert.equal(await main(['study', 'update', 'old.md', '--from', '.', '--out', 'x.md'], deps), 2);
-  assert.match(deps.stderr.text, /lacks what the file cites/);
+});
+
+test('osstrich study update collects the items the file cites when the record lacks them, and then goes on', async () => {
+  const recorded = createRecordedGh();
+  const dir = nodeFs.mkdtempSync(path.join(tmpdir(), 'osstrich-update-collect-'));
+  const deps = { fs: nodeFs, exec: recorded.exec, fetch: async () => ({ ok: false, status: 404, text: async () => '' }), sleep: async () => {}, now: () => 0, stdout: createSink(), stderr: createSink(), cwd: dir };
+  assert.equal(await studyRun(['collect', REPO, '--until', '2025-03-01', '--out', 'study'], deps), 0, deps.stderr.text);
+  const record = loadRecord(nodeFs, path.join(dir, 'study'));
+  const old = writeLearning(record).replace('day: 2025-03-01', 'day: 2025-02-01').replace('  confidence: seen\n', () => '  confidence: seen\n  counter: https://github.com/acme/gears/issues/2\n');
+  assert.match(old, /gears\/issues\/2/);
+  nodeFs.writeFileSync(path.join(dir, 'old.md'), old);
+  assert.equal(record.items.has('acme/gears/issue-2'), false);
+  const before = recorded.calls.length;
+  assert.equal(await studyRun(['update', 'old.md', '--from', 'study', '--out', 'new.md'], deps), 0, deps.stderr.text);
+  assert.ok(recorded.calls.length > before);
+  assert.equal(loadRecord(nodeFs, path.join(dir, 'study')).items.has('acme/gears/issue-2'), true);
+  assert.equal(await studyRun(['check', 'new.md', '--from', 'study'], deps), 0, deps.stdout.text);
 });
 
 test('update, write and check refuse the wrong arguments with the usage', async () => {
