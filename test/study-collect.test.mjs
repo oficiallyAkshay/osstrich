@@ -316,6 +316,9 @@ test('osstrich study collect: bad usage prints the usage, a bad flag value fails
   const { deps } = commandDeps();
   assert.equal(await main(['study', 'collect', REPO, '--out', 'x', '--limit', '0'], deps), 2);
   assert.match(deps.stderr.text, /study: FAILED — --limit is not a positive number: 0/);
+  const bad = commandDeps();
+  assert.equal(await main(['study', 'collect', REPO, '--out', 'x', '--jobs', '0'], bad.deps), 2);
+  assert.match(bad.deps.stderr.text, /study: FAILED — --jobs is not a positive number: 0/);
   assert.match(USAGE, /^ {2}study collect /m);
 });
 
