@@ -208,6 +208,12 @@ test('seen lessons state a habit of this team, with counters and checked numbers
   const unsized = structuredClone(record);
   unsized.items.get(`${REPO}/pull-11`).pull.size = null;
   assert.match(problemsOf(text, unsized).join('\n'), /the numbers do not match/);
+  // no merged outside pull request has a size left: there is no band, so neither the range nor the share can match
+  const nothingSized = structuredClone(record);
+  for (const item of nothingSized.items.values()) {if (item.pull) {item.pull.size = null;}}
+  const emptyBand = problemsOf(text, nothingSized).join('\n');
+  assert.match(emptyBand, /the numbers do not match the cases: lines 12-15; files 2-2/);
+  assert.match(emptyBand, /the share does not match the record: 4 of 5/);
   // a seen lesson names no habit: the check refuses it
   assert.match(problemsOf(text.replace(/ {2}claim: .*\n/, ''), record).join('\n'), /states no claim/);
 });
