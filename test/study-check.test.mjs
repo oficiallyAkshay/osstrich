@@ -229,7 +229,7 @@ test('two projects with different decision habits get different lessons in secti
   const [textA, textB] = [writeLearning(a), writeLearning(b)];
   assert.deepEqual(problemsOf(textA, a), []);
   assert.deepEqual(problemsOf(textB, b), []);
-  const lessons = (text, n) => [...text.matchAll(new RegExp(String.raw`## ${n}\. [^\n]*\n(?<body>[^]*?)(?=\n## |$)`, 'g'))].flatMap((m) => m.groups.body.split('\n').filter((l) => l.startsWith('- ')));
+  const lessons = (text, n) => new RegExp(String.raw`## ${n}\. [^\n]*\n(?<body>[^]*?)(?=\n## |$)`).exec(text).groups.body.split('\n').filter((l) => l.startsWith('- '));
   for (const n of [1, 2, 3, 5, 6]) {
     const [one, two] = [lessons(textA, n), lessons(textB, n)];
     assert.ok(one.length > 0 && two.length > 0, `section ${n} has lessons in both`);
