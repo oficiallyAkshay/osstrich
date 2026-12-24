@@ -21,7 +21,9 @@ const pull = (n, when, extra = {}) => base('pull', n, when, {
   pull: { merged: true, mergedAt: when, size: { additions: n, deletions: 1, changedFiles: 2 }, files: ['lib/a.js'], reviews: [], reviewComments: [] },
   ...extra,
 });
-const rejected = (n, when) => pull(n, when, { events: [decided('closed', when)], pull: { merged: false, mergedAt: null, size: null, files: null, reviews: [], reviewComments: [] } });
+// Pull requests a member closed unmerged, with and without a test file, and issues nobody took up
+const closedWith = (n, when, files, title) => pull(n, when, { title, events: [decided('closed', when)], pull: { merged: false, mergedAt: null, size: null, files, reviews: [], reviewComments: [] } });
+const left = (n, when) => base('issue', n, when, { author: member, state: 'open' });
 const say = (id, when, body) => ({ id, author: member, at: when, body });
 const recordOf = (until, items) => ({
   manifest: { repo: REPO, until: `${until}T00:00:00Z`, complete: true },
@@ -31,15 +33,16 @@ const recordOf = (until, items) => ({
 });
 
 // The recorded history, in two halves. First half: three issues a member took up and three merged pull requests.
-const firstHalf = () => [issue(1, at(1, 5)), issue(2, at(1, 6)), issue(3, at(1, 7)), pull(11, at(1, 10)), pull(12, at(1, 11)), pull(13, at(1, 12))];
+const firstHalf = () => [issue(1, at(1, 5)), issue(2, at(1, 6)), issue(3, at(1, 7)), left(7, at(1, 5)), left(8, at(1, 6)), left(9, at(1, 7)), pull(11, at(1, 10)), pull(12, at(1, 11)), pull(13, at(1, 12)), ...[31, 32, 33].map((n) => closedWith(n, at(1, n - 20), ['test/a.test.js'], `fix: thing ${n}`))];
 // Second half: one more issue (strengthens), three pull requests a member closed unmerged (a new lesson), three
 // newer merges that carry a test file (the cases now show the other habit, with no member saying so), and a later
 // member answer on pull request 13 that turns against the lesson about plain titles.
 const tested = (n, when) => pull(n, when, { pull: { ...pull(n, when).pull, files: ['lib/a.js', 'test/a.test.js'] } });
+const bareClosed = (n, when) => closedWith(n, when, [], `Thing ${n}`);
 const secondHalf = () => {
   const items = firstHalf();
-  items[5] = pull(13, at(1, 12), { comments: [say(130, at(2, 12), 'We now want a type prefix on every title, please.')] });
-  return [...items, issue(4, at(2, 3)), rejected(21, at(2, 5)), rejected(22, at(2, 6)), rejected(23, at(2, 7)), tested(14, at(2, 8)), tested(15, at(2, 9)), tested(16, at(2, 10))];
+  items[8] = pull(13, at(1, 12), { comments: [say(130, at(2, 12), 'We now want a type prefix on every title, please.')] });
+  return [...items, issue(4, at(2, 3)), ...[21, 22, 23, 24, 25, 26].map((n) => bareClosed(n, at(2, n - 16))), ...[14, 15, 16, 17, 18, 19].map((n) => tested(n, at(2, n - 6)))];
 };
 const FIRST = recordOf('2025-02-01', firstHalf());
 const SECOND = recordOf('2025-03-01', secondHalf());
@@ -52,25 +55,24 @@ const NEW = await updateLearning(OLD, SECOND);
 
 test('the first half gives the habits the second half then changes', async () => {
   assert.deepEqual(checkLearning(OLD, FIRST), []);
-  assert.match(section(OLD, 1), /Issues are taken up mostly when a member labels it: 3 of 3 taken issues/);
-  assert.match(section(OLD, 2), /A merged pull request comes with no test file: 3 of 3 merged\./);
-  assert.match(section(OLD, 6), /Merged titles are plain sentences with no type prefix: 3 of 3 merged\./);
+  assert.match(section(OLD, 1), /An issue that an outsider opened is taken up more often: 100 percent of 3 taken issues come from outsiders, against 0 percent of 3 issues left alone/);
+  assert.match(section(OLD, 2), /A pull request that carries no test file is merged more often: 100 percent of 3 merged carry none, against 0 percent of 3 closed unmerged/);
+  assert.match(section(OLD, 6), /A pull request that has a plain title with no type prefix is merged more often: 100 percent of 3 merged carry none, against 0 percent of 3 closed unmerged/);
   assert.match(section(OLD, 3), /No evidence/);
 });
 
 test('the second half adds a lesson, strengthens one, and retires one on newer cases that flip its claim', async () => {
   assert.deepEqual(checkLearning(NEW, SECOND), []);
-  assert.match(section(NEW, 3), /A pull request a member closes unmerged is closed with no word from a member: 3 of 3 closed\./);
-  assert.match(section(NEW, 1), /4 taken issues[^]*case: .*issues\/4/);
+  assert.match(section(NEW, 1), /100 percent of 4 taken issues[^]*case: .*issues\/4/);
   assert.match(section(NEW, 1), /used: 1/);
   // newer cases show the other habit: the old claim is retired with the newest case that ended it, and no member said "no longer"
-  assert.match(section(NEW, 2), /A merged pull request carries a test file: 3 of 6 merged\.\n {2}confidence: seen\n {2}claim: fix-tests:with/);
-  assert.doesNotMatch(section(NEW, 2), /comes with no test file/);
+  assert.match(section(NEW, 2), /A pull request that carries a test file is merged more often: 67 percent of 9 merged carry one, against 33 percent of 9 closed unmerged[^\n]*\n {2}confidence: seen\n {2}claim: fix-tests:with/);
+  assert.doesNotMatch(section(NEW, 2), /carries no test file/);
   const { retired } = /## Retired lessons\n(?<retired>[^]*)$/.exec(NEW).groups;
-  assert.match(retired, /- A merged pull request comes with no test file: 3 of 3 merged\.\n {2}retired: 2025-03-01\n {2}claim: fix-tests:without\n {2}case: https:\/\/github\.com\/acme\/widgets\/pull\/16\n/);
-  assert.doesNotMatch(retired.split('- Merged titles', 1)[0], /no longer|any ?more|quote:/i);
+  assert.match(retired, /- A pull request that carries no test file is merged more often: 100 percent of 3 merged carry none[^\n]*\n {2}retired: 2025-03-01\n {2}claim: fix-tests:without\n {2}case: https:\/\/github\.com\/acme\/widgets\/pull\/19\n/);
+  assert.doesNotMatch(retired.split('- A pull request that has a plain title', 1)[0], /no longer|any ?more|quote:/i);
   // a counted lesson is retired only when newer cases flip its claim: a member's statement never ends it, judge or none
-  assert.match(section(NEW, 6), /Merged titles are plain sentences with no type prefix: \d of \d merged\./);
+  assert.match(section(NEW, 6), /A pull request that has a plain title with no type prefix is merged more often: 100 percent of 9 merged carry none, against 67 percent of 9 closed unmerged/);
   assert.doesNotMatch(retired, /title-style/);
   assert.match(section(NEW, 6), /A member states an expectation \(on pull request 13\): We now want a type prefix on every title, please\./);
   const yes = await updateLearning(OLD, SECOND, { judge: async () => true });
@@ -86,10 +88,10 @@ test('a second run with the same record changes nothing, and so does a run on th
   const later = recordOf('2025-04-01', [...secondHalf(), issue(5, at(3, 20))]);
   const third = await updateLearning(NEW, later);
   assert.deepEqual(checkLearning(third, later), []);
-  assert.match(section(third, 6), /plain sentences/);
-  assert.match(third, /## Retired lessons\n[^]*- A merged pull request comes with no test file/);
+  assert.match(section(third, 6), /plain title/);
+  assert.match(third, /## Retired lessons\n[^]*- A pull request that carries no test file/);
   assert.match(section(third, 1), /used: 2/);
-  assert.doesNotMatch(section(third, 2), /no test file/);
+  assert.doesNotMatch(section(third, 2), /carries no test file/);
 });
 
 test('an answer to one of our own items reaches the file, marked as ours', async () => {
@@ -134,7 +136,7 @@ test('it refuses, and names the gaps, when the record lacks a source the file ci
 });
 
 test('a quote with no source in the old file is ignored', async () => {
-  const odd = OLD.replace('  confidence: seen\n  claim: pick-route:labeled\n  newest: 2025-01-07', () => '  confidence: seen\n  quote: "orphan"\n  claim: pick-route:labeled\n  newest: 2025-01-07');
+  const odd = OLD.replace('  confidence: seen\n  claim: pick-author:with\n  newest: 2025-01-07', () => '  confidence: seen\n  quote: "orphan"\n  claim: pick-author:with\n  newest: 2025-01-07');
   assert.notEqual(odd, OLD);
   assert.equal(await updateLearning(odd, SECOND), NEW);
 });
@@ -253,7 +255,8 @@ test('osstrich study update collects the items the file cites when the record la
   const deps = { fs: nodeFs, exec: recorded.exec, fetch: async () => ({ ok: false, status: 404, text: async () => '' }), sleep: () => Promise.resolve(), now: () => 0, stdout: createSink(), stderr: createSink(), cwd: dir };
   assert.equal(await studyRun(['collect', REPO, '--until', '2025-03-01', '--out', 'study'], deps), 0, deps.stderr.text);
   const record = loadRecord(nodeFs, path.join(dir, 'study'));
-  const old = writeLearning(record).replace('day: 2025-03-01', 'day: 2025-02-01').replace('  confidence: seen\n', () => '  confidence: seen\n  counter: https://github.com/acme/gears/issues/2\n');
+  const habit = ['- An issue that an outsider opened is taken up more often: 100 percent of 3 taken issues come from outsiders, against 0 percent of 3 issues left alone (a gap of 20 points or more).', '  confidence: seen', '  claim: pick-author:with', '  newest: 2025-02-18', ...[2, 3, 4, 6].map((n) => `  case: https://github.com/${REPO}/issues/${n}`), '  counter: https://github.com/acme/gears/issues/2'].join('\n');
+  const old = writeLearning(record).replace('day: 2025-03-01', 'day: 2025-02-01').replace(/(?<=## 1\. What they pick\n)- No evidence[^\n]*/, () => habit);
   assert.match(old, /gears\/issues\/2/);
   nodeFs.writeFileSync(path.join(dir, 'old.md'), old);
   assert.equal(record.items.has('acme/gears/issue-2'), false);
@@ -348,13 +351,14 @@ test('study update takes a judge with a model but no agent command as a failure,
 });
 
 test('a lesson retired in the old file stays out until newer cases show its claim again', async () => {
-  const plain = [31, 32, 33, 34, 35, 36, 37].map((n) => pull(n, at(3, n - 20)));
-  const later = recordOf('2025-04-01', [...secondHalf(), ...plain]);
+  const plain = [41, 42, 43, 44, 45, 46, 47].map((n) => pull(n, at(3, n - 30)));
+  const closedTested = [51, 52, 53, 54, 55, 56].map((n) => closedWith(n, at(3, n - 40), ['test/a.test.js'], `Thing ${n}`));
+  const later = recordOf('2025-04-01', [...secondHalf(), ...plain, ...closedTested]);
   const result = await updateLearning(NEW, later);
   assert.deepEqual(checkLearning(result, later), []);
-  assert.match(section(result, 2), /comes with no test file/);
+  assert.match(section(result, 2), /carries no test file/);
   const same = await updateLearning(NEW, recordOf('2025-04-01', secondHalf()));
-  assert.doesNotMatch(section(same, 2), /comes with no test file/);
+  assert.doesNotMatch(section(same, 2), /carries no test file/);
 });
 
 test('a newer sentence on another subject never reaches the judge, so it cannot retire a lesson', async () => {

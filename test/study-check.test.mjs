@@ -40,6 +40,38 @@ const swap = (text, from, to) => {
   return text.replace(from, () => to);
 };
 
+const member = { login: 'maya', member: true };
+const outsiderOf = (name) => ({ login: name, member: false });
+const day = (n) => new Date(Date.UTC(2025, 0, n, 10)).toISOString().replace('.000Z', 'Z');
+const base = (kind, number, extra) => ({ repo: REPO, kind, number, author: outsiderOf('sam'), createdAt: day(number), title: `Fix thing ${number}`, body: 'one two three', state: 'closed', events: [], comments: [], links: [], ...extra });
+const decided = (type, n, reason) => ({ type, at: day(n), by: member, reason });
+const pullItem = (number, extra = {}) => base('pull', number, {
+  events: [decided('merged', number), decided('closed', number)],
+  pull: { merged: true, mergedAt: day(number), size: { additions: number, deletions: 1, changedFiles: 2 }, files: ['lib/a.js', 'test/a.test.js'], reviews: [], reviewComments: [] },
+  ...extra,
+});
+const synthetic = (items) => {
+  const record = fresh();
+  record.items = new Map(items.map((item) => [`${item.repo}/${item.kind}-${item.number}`, item]));
+  record.direction = { milestones: [], releases: [], boards: [], discussions: [] };
+  record.pages = [];
+  return record;
+};
+
+const withReviews = (pull, reviews, reviewComments = []) => ({ ...pull, reviews, reviewComments });
+const approval = (id, n) => ({ id, author: member, at: day(n), state: 'approved', body: 'Fine.' });
+const LONG = Array.from({ length: 60 }, (_, i) => `word${i}`).join(' ');
+const bareRejected = (n) => pullItem(n, { events: [decided('closed', n)], pull: { merged: false, mergedAt: null, size: { additions: 9, deletions: 9, changedFiles: 9 }, files: ['lib/z.js'], reviews: [], reviewComments: [] } });
+// merged pull requests carry tests, approvals and a type prefix; closed ones do not; taken issues have long bodies, ignored ones short
+const separating = () => synthetic([
+  ...[11, 12, 13, 14].map((n) => pullItem(n, { title: `fix: thing ${n}`, pull: withReviews(pullItem(n).pull, [approval(n, n)]) })),
+  ...[21, 22, 23].map((n) => bareRejected(n)),
+  ...[1, 2, 3].map((n) => base('issue', n, { body: LONG, events: [decided('labeled', n), decided('closed', n, 'completed')] })),
+  ...[4, 5, 6].map((n) => base('issue', n, { state: 'open' })),
+]);
+const SEPARATING = separating();
+const SEPARATING_TEXT = writeLearning(SEPARATING);
+
 test('a file written from the recorded project passes the check', () => {
   assert.deepEqual(problemsOf(TEXT), []);
   const lines = TEXT.trimEnd().split('\n');
@@ -47,7 +79,6 @@ test('a file written from the recorded project passes the check', () => {
   assert.match(TEXT, /^project: acme\/widgets$/m);
   assert.match(TEXT, /^day: 2025-03-01$/m);
   for (const n of [1, 2, 3, 4]) {assert.match(TEXT, new RegExp(String.raw`^## ${n}\. `, 'm'));}
-  assert.match(TEXT, /confidence: seen/);
   assert.match(TEXT, /confidence: stated/);
   assert.doesNotMatch(TEXT, /LATER/);
 });
@@ -68,25 +99,24 @@ test('the check refuses a changed quote', () => {
 });
 
 test('the check refuses a link the record does not hold', () => {
-  const missing = swap(TEXT, 'case: https://github.com/acme/widgets/issues/6', 'case: https://github.com/acme/widgets/issues/600');
-  assert.match(problemsOf(missing).join('\n'), /the link is not in the record: .*issues\/600/);
-  assert.match(problemsOf(swap(TEXT, 'case: https://github.com/acme/widgets/issues/6', 'case: elsewhere')).join('\n'), /the link is not in the record: elsewhere/);
+  const missing = swap(SEPARATING_TEXT, 'case: https://github.com/acme/widgets/pull/11', 'case: https://github.com/acme/widgets/pull/600');
+  assert.match(problemsOf(missing, SEPARATING).join('\n'), /the link is not in the record: .*pull\/600/);
+  assert.match(problemsOf(swap(SEPARATING_TEXT, 'case: https://github.com/acme/widgets/pull/11', 'case: elsewhere'), SEPARATING).join('\n'), /the link is not in the record: elsewhere/);
   const source = swap(TEXT, 'issues/6 comment 60', 'issues/600 comment 60');
   assert.match(problemsOf(source).join('\n'), /the source is not in the record/);
 });
 
 test('the check refuses a seen lesson with 2 cases, or a case where no member decided', () => {
-  const [block] = /(?: {2}case: [^\n]*\n)+/.exec(TEXT);
+  const [block] = /(?: {2}case: [^\n]*\n)+/.exec(SEPARATING_TEXT);
   const caseLines = block.trimEnd().split('\n');
   assert.equal(caseLines.length, 3);
-  const twoOnly = swap(TEXT, block, `${caseLines.slice(0, 2).join('\n')}\n`);
-  assert.match(problemsOf(twoOnly).join('\n'), /a seen lesson needs 3 different cases, this one has 2/);
-  const same = swap(TEXT, block, `${[caseLines[0], caseLines[0], caseLines[0]].join('\n')}\n`);
-  assert.match(problemsOf(same).join('\n'), /this one has 1/);
-  const undecided = fresh();
-  const six = undecided.items.get('acme/widgets/issue-6');
-  six.events = [];
-  assert.match(problemsOf(TEXT, undecided).join('\n'), /no member decided in the case: .*issues\/6/);
+  const twoOnly = swap(SEPARATING_TEXT, block, `${caseLines.slice(0, 2).join('\n')}\n`);
+  assert.match(problemsOf(twoOnly, SEPARATING).join('\n'), /a seen lesson needs 3 different cases, this one has 2/);
+  const same = swap(SEPARATING_TEXT, block, `${[caseLines[0], caseLines[0], caseLines[0]].join('\n')}\n`);
+  assert.match(problemsOf(same, SEPARATING).join('\n'), /this one has 1/);
+  const undecided = structuredClone(SEPARATING);
+  undecided.items.get('acme/widgets/issue-1').events = [];
+  assert.match(problemsOf(SEPARATING_TEXT, undecided).join('\n'), /no member decided in the case: .*issues\/1/);
 });
 
 test('the check refuses a direction lesson from an outsider and one that is 7 months old', () => {
@@ -132,7 +162,8 @@ test('the check refuses a wrong header, wrong sections, a long sentence and a ba
   assert.match(problemsOf(swap(TEXT, '## Read first', '## First')).join('\n'), /the block to read first is missing/);
   assert.match(problemsOf(swap(TEXT, 'A member says what gets picked up (on issue 6)', `A member says ${'x'.repeat(220)}`)).join('\n'), /longer than 200/);
   assert.match(problemsOf(swap(TEXT, 'confidence: stated', 'confidence: sure')).join('\n'), /neither stated nor seen/);
-  assert.match(problemsOf(swap(TEXT, '  newest: 2025-02-19', '  newest: 2025-02-20')).join('\n'), /the newest date is 2025-02-20, the record's newest is 2025-02-19/);
+  const [, newest] = /^ {2}newest: (?<date>.*)$/m.exec(TEXT);
+  assert.match(problemsOf(swap(TEXT, `  newest: ${newest}`, '  newest: 2025-02-28')).join('\n'), new RegExp(`the newest date is 2025-02-28, the record's newest is ${newest}`));
   assert.match(problemsOf(TEXT.replace(/^ {2}newest: .*\n/m, '')).join('\n'), /the newest date is missing/);
 });
 
@@ -161,28 +192,31 @@ test('the check refuses a file longer than 400 lines and a block to read first l
   assert.match(problemsOf(wordy).join('\n'), /the block to read first has \d+ lines, the most is 40/);
 });
 
-// ----- a synthetic project with the cases the recorded one is too small for ----
 
-const member = { login: 'maya', member: true };
-const outsiderOf = (name) => ({ login: name, member: false });
-const day = (n) => new Date(Date.UTC(2025, 0, n, 10)).toISOString().replace('.000Z', 'Z');
-const base = (kind, number, extra) => ({ repo: REPO, kind, number, author: outsiderOf('sam'), createdAt: day(number), title: `Fix thing ${number}`, body: 'one two three', state: 'closed', events: [], comments: [], links: [], ...extra });
-const decided = (type, n, reason) => ({ type, at: day(n), by: member, reason });
-const pullItem = (number, extra = {}) => base('pull', number, {
-  events: [decided('merged', number), decided('closed', number)],
-  pull: { merged: true, mergedAt: day(number), size: { additions: number, deletions: 1, changedFiles: 2 }, files: ['lib/a.js', 'test/a.test.js'], reviews: [], reviewComments: [] },
-  ...extra,
+test('a trait that separates merged from closed pull requests is a lesson with both rates, and one that does not is none', () => {
+  assert.deepEqual(problemsOf(SEPARATING_TEXT, SEPARATING), []);
+  assert.match(SEPARATING_TEXT, /- A pull request that carries a test file is merged more often: 100 percent of 4 merged carry one, against 0 percent of 3 closed unmerged \(a gap of 20 points or more\)\.\n {2}confidence: seen\n {2}claim: fix-tests:with[^]*counter: .*pull\/21/);
+  assert.match(SEPARATING_TEXT, /- A pull request that has a recorded member approval is merged more often: 100 percent of 4 merged have one, against 0 percent of 3 closed unmerged/);
+  assert.match(SEPARATING_TEXT, /- A pull request that has a title that starts with a type and a colon is merged more often: 100 percent of 4 merged carry a prefix, against 0 percent of 3 closed unmerged/);
+  assert.match(SEPARATING_TEXT, /- An issue that has a body of 50 words or more is taken up more often: 100 percent of 3 taken issues run 50 words or more, against 0 percent of 3 issues left alone/);
+  // the same share of the trait in both groups: nothing separates them, so no lesson
+  const same = synthetic([
+    ...[11, 12, 13, 14].map((n) => pullItem(n, { title: `Plain ${n}` })),
+    ...[21, 22, 23, 24].map((n) => pullItem(n, { merged: undefined, events: [decided('closed', n)], pull: { merged: false, mergedAt: null, size: null, files: ['test/a.test.js'], reviews: [], reviewComments: [] } })),
+  ]);
+  const text = writeLearning(same);
+  assert.doesNotMatch(text, /fix-tests|fix-review|title-style/);
+  assert.deepEqual(problemsOf(text, same), []);
+  // a trait that is rarer among merged pull requests is written as its absence
+  const flipped = synthetic([
+    ...[11, 12, 13].map((n) => pullItem(n, { pull: { ...pullItem(n).pull, files: ['lib/a.js'] } })),
+    ...[21, 22, 23].map((n) => pullItem(n, { events: [decided('closed', n)], pull: { merged: false, mergedAt: null, size: null, files: ['test/a.test.js'], reviews: [], reviewComments: [] } })),
+  ]);
+  assert.match(writeLearning(flipped), /- A pull request that carries no test file is merged more often: 100 percent of 3 merged carry none, against 0 percent of 3 closed unmerged \(a gap/);
+  // fewer than 3 closed pull requests: too few to compare
+  const few = synthetic([...[11, 12, 13].map((n) => pullItem(n)), ...[21, 22].map((n) => bareRejected(n))]);
+  assert.doesNotMatch(writeLearning(few), /fix-tests/);
 });
-const synthetic = (items) => {
-  const record = fresh();
-  record.items = new Map(items.map((item) => [`${item.repo}/${item.kind}-${item.number}`, item]));
-  record.direction = { milestones: [], releases: [], boards: [], discussions: [] };
-  record.pages = [];
-  return record;
-};
-
-const withReviews = (pull, reviews, reviewComments = []) => ({ ...pull, reviews, reviewComments });
-const approval = (id, n) => ({ id, author: member, at: day(n), state: 'approved', body: 'Fine.' });
 
 test('seen lessons state a habit of this team, with counters and checked numbers', () => {
   const merged = [11, 12, 13, 14].map((n) => pullItem(n, { title: `fix: thing ${n}`, pull: withReviews(pullItem(n).pull, [approval(n, n)]) }));
@@ -195,10 +229,9 @@ test('seen lessons state a habit of this team, with counters and checked numbers
   assert.deepEqual(problemsOf(text, record), []);
   assert.match(text, /measure: size\n {2}range: lines 12-15; files 2-2\n {2}share: 4 of 5/);
   assert.match(text, /measure: titleWords\n {2}range: words 3-3/);
-  assert.match(text, /- A merged pull request carries a test file: 4 of 5 merged\.[^]*claim: fix-tests:with[^]*counter: .*pull\/15/);
-  assert.match(text, /- A merge follows a recorded member approval: 4 of 5 merged\./);
-  assert.match(text, /- Merged titles start with a type and a colon: 4 of 5 merged\./);
-  assert.match(text, /- A pull request a member closes unmerged is closed with no word from a member: 3 of 3 closed\./);
+  assert.match(text, /- A pull request that carries a test file is merged more often: 80 percent of 5 merged carry one, against 0 percent of 3 closed unmerged[^]*claim: fix-tests:with[^]*counter: .*pull\/16/);
+  assert.match(text, /- A pull request that has a recorded member approval is merged more often: 80 percent of 5 merged have one, against 0 percent of 3 closed unmerged/);
+  assert.match(text, /- A pull request that has a title that starts with a type and a colon is merged more often: 80 percent of 5 merged carry a prefix, against 0 percent of 3 closed unmerged/);
   assert.match(text, /- Merged outside pull requests mostly stay within lines 12-15; files 2-2: 4 of 5 sit inside, the narrowest band holding 80 percent\.[^]*counter: .*pull\/16/);
   const wrong = swap(text, 'range: lines 12-15; files 2-2', 'range: lines 1-2; files 2-2');
   assert.match(problemsOf(wrong, record).join('\n'), /the numbers do not match the cases: lines 1-2/);
@@ -237,41 +270,41 @@ test('the size range takes the lowest narrowest run when two runs spread the sam
   assert.deepEqual(problemsOf(text, record), []);
 });
 
-test('two projects with different decision habits get different lessons in sections 1, 2, 3, 5 and 6', () => {
+test('two projects with different decision habits get different lessons in sections 1, 2, 5 and 6', () => {
   const sizes = (n, lines, files) => ({ ...pullItem(n).pull, size: { additions: lines, deletions: 0, changedFiles: files } });
-  // project A: labels issues, merges with tests and approvals, prefixed titles, explains rejections, small outside work
+  const closedWith = (n, files) => pullItem(n, { events: [decided('closed', n)], pull: { merged: false, mergedAt: null, size: null, files, reviews: [], reviewComments: [] } });
+  // project A: takes issues with long bodies, merges with tests and approvals, prefixed titles, small outside work
   const a = synthetic([
-    ...[1, 2, 3].map((n) => base('issue', n, { events: [decided('labeled', n), decided('closed', n, 'completed')] })),
-    ...[4, 5, 6].map((n) => base('issue', n, { events: [decided('closed', n, 'not_planned')] })),
+    ...[1, 2, 3].map((n) => base('issue', n, { body: LONG, events: [decided('labeled', n), decided('closed', n, 'completed')] })),
+    ...[4, 5, 6].map((n) => base('issue', n, { state: 'open' })),
     ...[11, 12, 13].map((n) => pullItem(n, { title: `fix: item ${n}`, pull: withReviews(sizes(n, 5, 1), [approval(n, n)]) })),
-    ...[21, 22, 23].map((n) => pullItem(n, { events: [decided('closed', n)], comments: [{ id: n, author: member, at: day(n), body: 'Please explain more.' }], pull: { merged: false, mergedAt: null, size: null, files: [], reviews: [], reviewComments: [] } })),
+    ...[21, 22, 23].map((n) => closedWith(n, ['lib/a.js'])),
   ]);
-  // project B: assigns issues, merges with no tests and no approvals, plain long titles, silent rejections, big outside work
+  // project B: takes issues with short bodies, merges with no tests and no approvals, plain titles, big outside work
   const b = synthetic([
     ...[1, 2, 3].map((n) => base('issue', n, { events: [decided('assigned', n)] })),
+    ...[4, 5, 6].map((n) => base('issue', n, { body: LONG, state: 'open' })),
     ...[11, 12, 13].map((n) => pullItem(n, { title: `Make the whole editor feel much faster ${n}`, pull: { ...sizes(n, 400, 9), files: ['lib/a.js'] } })),
-    ...[21, 22, 23].map((n) => pullItem(n, { events: [decided('closed', n)], pull: { merged: false, mergedAt: null, size: null, files: [], reviews: [], reviewComments: [] } })),
+    ...[21, 22, 23].map((n) => { const closed = closedWith(n, ['test/a.test.js']); return { ...closed, title: `fix: item ${n}`, pull: { ...closed.pull, reviews: [approval(n, n)] } }; }),
   ]);
   const [textA, textB] = [writeLearning(a), writeLearning(b)];
   assert.deepEqual(problemsOf(textA, a), []);
   assert.deepEqual(problemsOf(textB, b), []);
   const lessons = (text, n) => new RegExp(String.raw`## ${n}\. [^\n]*\n(?<body>[^]*?)(?=\n## |$)`).exec(text).groups.body.split('\n').filter((l) => l.startsWith('- '));
-  for (const n of [1, 2, 3, 5, 6]) {
+  for (const n of [1, 2, 5, 6]) {
     const [one, two] = [lessons(textA, n), lessons(textB, n)];
     assert.ok(one.length > 0 && two.length > 0, `section ${n} has lessons in both`);
     assert.notDeepEqual(one, two, `section ${n} differs`);
   }
-  assert.match(textA, /when a member labels it/);
-  assert.match(textB, /when a member assigns it/);
-  assert.match(textA, /carries a test file/);
-  assert.match(textB, /comes with no test file/);
-  assert.match(textA, /first gets words from a member/);
-  assert.match(textB, /closed with no word from a member/);
+  assert.match(textA, /An issue that has a body of 50 words or more is taken up more often/);
+  assert.match(textB, /An issue that has a body of fewer than 50 words is taken up more often/);
+  assert.match(textA, /A pull request that carries a test file is merged more often/);
+  assert.match(textB, /A pull request that carries no test file is merged more often/);
   assert.match(textA, /range: lines 5-5; files 1-1/);
   assert.match(textB, /range: lines 400-400; files 9-9/);
-  assert.match(textA, /start with a type and a colon/);
-  assert.match(textB, /are plain sentences/);
-  assert.doesNotMatch(textA + textB, /short title|A member wrote on/);
+  assert.match(textA, /has a title that starts with a type and a colon is merged more often/);
+  assert.match(textB, /has a plain title with no type prefix is merged more often/);
+  assert.doesNotMatch(textA + textB, /short title|A member wrote on|mostly when a member/);
 });
 
 test('with --issues-only sections 2 and 5 describe accepted outside issues, and the check accepts that form', () => {
@@ -279,11 +312,12 @@ test('with --issues-only sections 2 and 5 describe accepted outside issues, and 
   const declined = base('issue', 34, { events: [decided('closed', 34, 'not_planned')] });
   const noBody = base('issue', 35, { body: null, events: [decided('assigned', 35)] });
   const reviewed = pullItem(36, { pull: withReviews(pullItem(36).pull, [{ id: 1, author: member, at: day(36), state: 'approved', body: 'A fix must come with a test.' }]) });
-  const record = synthetic([...taken, declined, noBody, reviewed]);
+  const ours = [91, 92, 93].map((n) => base('issue', n, { author: member, state: 'open' }));
+  const record = synthetic([...taken, declined, noBody, reviewed, ...ours]);
   const text = writeLearning(record, { issuesOnly: true });
   assert.deepEqual(problemsOf(text, record), []);
   assert.match(text, /^form: issues-only$/m);
-  assert.match(text, /## 2\. Which outside issues they accept\n- Outside issues a member decided on are more often taken up: 4 taken, 1 declined\./);
+  assert.match(text, /## 2\. Which outside issues they accept\n- An issue that an outsider opened is taken up more often: 100 percent of 4 taken issues come from outsiders, against 25 percent of 4 issues left alone \(a gap/);
   assert.match(text, /## 5\. How big an outside issue they accept\n- Accepted outside issues run words 3-3\.[^]*range: words 3-3/);
   assert.match(text, /counter: .*issues\/34/);
   assert.doesNotMatch(text, /review of pull request 36/);
