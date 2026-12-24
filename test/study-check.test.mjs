@@ -18,6 +18,18 @@ const SOURCES = ['roadmap-post', 'forum'].map((name) => `https://example.org/${n
 const deps = () => ({ fs: nodeFs, exec: createRecordedGh().exec, fetch: fetchPages(), sleep, now: () => 0 });
 const folder = tmp();
 await collectStudy({ repo: REPO, until: normalizeUntil(DAY), out: folder, sourcesText: SOURCES, citedText: 'See acme/gears#2 and acme/widgets#5.', deps: deps(), perPage: 3 });
+// Two member sentences are put in whole into the recorded folder, so the stated lessons have something to quote.
+const patch = (name, change) => {
+  const file = path.join(folder, name);
+  const value = JSON.parse(nodeFs.readFileSync(file, 'utf8'));
+  change(value);
+  nodeFs.writeFileSync(file, JSON.stringify(value));
+};
+patch('items/issue-6.json', (item) => {item.comments.find((c) => c.id === 60).body = 'We take issues that come with a clear report. Thanks.';});
+patch('direction.json', (direction) => {
+  direction.releases.find((r) => r.tag === 'v1.0').body = 'The next release will focus on stability and support.';
+  direction.discussions.find((d) => d.number === 1).body = 'We plan to rework the editor next quarter.';
+});
 const RECORD = loadRecord(nodeFs, folder);
 const TEXT = writeLearning(RECORD);
 
@@ -49,10 +61,10 @@ test('a section the record cannot answer says so, and a section with lessons nev
 });
 
 test('the check refuses a changed quote', () => {
-  const changed = swap(TEXT, 'quote: "Kept comment"', 'quote: "Kept comments"');
+  const changed = swap(TEXT, 'quote: "We take issues that come with a clear report."', 'quote: "We take issues that come with a clear report.s"');
   assert.match(problemsOf(changed).join('\n'), /the quote is not in the record word for word/);
-  assert.match(problemsOf(swap(TEXT, 'quote: "Kept comment"', 'quote: not json')).join('\n'), /word for word/);
-  assert.match(problemsOf(swap(TEXT, 'quote: "Kept comment"', 'quote: 5')).join('\n'), /word for word/);
+  assert.match(problemsOf(swap(TEXT, 'quote: "We take issues that come with a clear report."', 'quote: not json')).join('\n'), /word for word/);
+  assert.match(problemsOf(swap(TEXT, 'quote: "We take issues that come with a clear report."', 'quote: 5')).join('\n'), /word for word/);
 });
 
 test('the check refuses a link the record does not hold', () => {
@@ -66,7 +78,7 @@ test('the check refuses a link the record does not hold', () => {
 test('the check refuses a seen lesson with 2 cases, or a case where no member decided', () => {
   const [block] = /(?: {2}case: [^\n]*\n)+/.exec(TEXT);
   const caseLines = block.trimEnd().split('\n');
-  assert.equal(caseLines.length, 4);
+  assert.equal(caseLines.length, 3);
   const twoOnly = swap(TEXT, block, `${caseLines.slice(0, 2).join('\n')}\n`);
   assert.match(problemsOf(twoOnly).join('\n'), /a seen lesson needs 3 different cases, this one has 2/);
   const same = swap(TEXT, block, `${[caseLines[0], caseLines[0], caseLines[0]].join('\n')}\n`);
@@ -78,7 +90,7 @@ test('the check refuses a seen lesson with 2 cases, or a case where no member de
 });
 
 test('the check refuses a direction lesson from an outsider and one that is 7 months old', () => {
-  assert.match(TEXT, /## 4\. [^]*A member wrote in release v1\.0/);
+  assert.match(TEXT, /## 4\. [^]*in release v1\.0\): The next release will focus/);
   const outsider = fresh();
   for (const d of outsider.direction.discussions) {d.author.member = false;}
   for (const r of outsider.direction.releases) {r.author.member = false;}
@@ -105,7 +117,7 @@ test('an outsider writes no lesson, and a stated lesson needs a member quote', (
   const result = problemsOf(TEXT, outsider).join('\n');
   assert.match(result, /quote is by someone the record does not mark as a member/);
   assert.match(result, /a stated lesson needs a quote by a member/);
-  const unquoted = swap(TEXT, '  quote: "Kept comment"\n', '');
+  const unquoted = swap(TEXT, '  quote: "We take issues that come with a clear report."\n', '');
   assert.match(problemsOf(unquoted).join('\n'), /a stated lesson needs a quote by a member/);
 });
 
@@ -118,7 +130,7 @@ test('the check refuses a wrong header, wrong sections, a long sentence and a ba
   assert.match(problemsOf(swap(TEXT, 'form: full', 'form: issues-only')).join('\n'), /not the six of the issues-only form/);
   assert.match(problemsOf(swap(TEXT, '## 3. ', '## 9. ')).join('\n'), /not the six/);
   assert.match(problemsOf(swap(TEXT, '## Read first', '## First')).join('\n'), /the block to read first is missing/);
-  assert.match(problemsOf(swap(TEXT, 'A member wrote on issue 6', `A member wrote ${'x'.repeat(220)}`)).join('\n'), /longer than 200/);
+  assert.match(problemsOf(swap(TEXT, 'A member says what gets picked up (on issue 6)', `A member says ${'x'.repeat(220)}`)).join('\n'), /longer than 200/);
   assert.match(problemsOf(swap(TEXT, 'confidence: stated', 'confidence: sure')).join('\n'), /neither stated nor seen/);
   assert.match(problemsOf(swap(TEXT, '  newest: 2025-02-19', '  newest: 2025-02-20')).join('\n'), /the newest date is 2025-02-20, the record's newest is 2025-02-19/);
   assert.match(problemsOf(TEXT.replace(/^ {2}newest: .*\n/m, '')).join('\n'), /the newest date is missing/);
@@ -169,40 +181,84 @@ const synthetic = (items) => {
   return record;
 };
 
-test('seen lessons from merged, rejected and accepted work carry counters and checked numbers', () => {
-  const merged = [11, 12, 13, 14].map((n) => pullItem(n));
-  const byReview = pullItem(21, { events: [], pull: { ...pullItem(21).pull, reviews: [{ id: 1, author: member, at: day(21), state: 'approved', body: 'Ok.' }], reviewComments: [{ id: 2, author: member, at: day(21), body: 'Fine.' }] } });
+const withReviews = (pull, reviews, reviewComments = []) => ({ ...pull, reviews, reviewComments });
+const approval = (id, n) => ({ id, author: member, at: day(n), state: 'approved', body: 'Fine.' });
+
+test('seen lessons state a habit of this team, with counters and checked numbers', () => {
+  const merged = [11, 12, 13, 14].map((n) => pullItem(n, { title: `fix: thing ${n}`, pull: withReviews(pullItem(n).pull, [approval(n, n)]) }));
   const noTest = pullItem(15, { pull: { ...pullItem(15).pull, files: ['lib/b.js'] } });
   const rejected = [16, 17, 18].map((n) => pullItem(n, { events: [decided('closed', n)], pull: { merged: false, mergedAt: null, size: { additions: 9, deletions: 9, changedFiles: 9 }, files: [], reviews: [], reviewComments: [] } }));
   const walkaway = pullItem(19, { events: [], pull: { merged: false, mergedAt: null, size: null, files: null, reviews: [], reviewComments: [] } });
   const waiting = base('issue', 20, { state: 'open' });
-  const record = synthetic([...merged, byReview, noTest, ...rejected, walkaway, waiting]);
+  const record = synthetic([...merged, noTest, ...rejected, walkaway, waiting]);
   const text = writeLearning(record);
   assert.deepEqual(problemsOf(text, record), []);
-  assert.match(text, /measure: size\n {2}range: lines 12-22; files 2-2/);
+  assert.match(text, /measure: size\n {2}range: lines 12-16; files 2-2/);
   assert.match(text, /measure: titleWords\n {2}range: words 3-3/);
-  assert.match(text, /A merged fix changes a test file too\.[^]*counter: .*pull\/15/);
-  assert.match(text, /rejected\.[^]*counter: .*pull\/19/);
-  const wrong = swap(text, 'range: lines 12-22; files 2-2', 'range: lines 1-2; files 2-2');
+  assert.match(text, /- A merged pull request carries a test file: 4 of 5 merged\.[^]*claim: fix-tests:with[^]*counter: .*pull\/15/);
+  assert.match(text, /- A merge follows a recorded member approval: 4 of 5 merged\./);
+  assert.match(text, /- Merged titles start with a type and a colon: 4 of 5 merged\./);
+  assert.match(text, /- A pull request a member closes unmerged is closed with no word from a member: 3 of 3 closed\./);
+  assert.match(text, /- Merged outside pull requests stay within lines 12-16; files 2-2\.[^]*counter: .*pull\/16/);
+  const wrong = swap(text, 'range: lines 12-16; files 2-2', 'range: lines 1-2; files 2-2');
   assert.match(problemsOf(wrong, record).join('\n'), /the numbers do not match the cases: lines 1-2/);
   assert.match(problemsOf(swap(text, 'measure: size', 'measure: mystery'), record).join('\n'), /the numbers do not match/);
   assert.match(problemsOf(text.replace(/ {2}range: lines.*\n/, ''), record).join('\n'), /the numbers do not match the cases: missing/);
   const unsized = structuredClone(record);
   unsized.items.get(`${REPO}/pull-11`).pull.size = null;
   assert.match(problemsOf(text, unsized).join('\n'), /the numbers do not match/);
+  // a seen lesson names no habit: the check refuses it
+  assert.match(problemsOf(text.replace(/ {2}claim: .*\n/, ''), record).join('\n'), /states no claim/);
+});
+
+test('two projects with different decision habits get different lessons in sections 1, 2, 3, 5 and 6', () => {
+  const sizes = (n, lines, files) => ({ ...pullItem(n).pull, size: { additions: lines, deletions: 0, changedFiles: files } });
+  // project A: labels issues, merges with tests and approvals, prefixed titles, explains rejections, small outside work
+  const a = synthetic([
+    ...[1, 2, 3].map((n) => base('issue', n, { events: [decided('labeled', n), decided('closed', n, 'completed')] })),
+    ...[4, 5, 6].map((n) => base('issue', n, { events: [decided('closed', n, 'not_planned')] })),
+    ...[11, 12, 13].map((n) => pullItem(n, { title: `fix: item ${n}`, pull: withReviews(sizes(n, 5, 1), [approval(n, n)]) })),
+    ...[21, 22, 23].map((n) => pullItem(n, { events: [decided('closed', n)], comments: [{ id: n, author: member, at: day(n), body: 'Please explain more.' }], pull: { merged: false, mergedAt: null, size: null, files: [], reviews: [], reviewComments: [] } })),
+  ]);
+  // project B: assigns issues, merges with no tests and no approvals, plain long titles, silent rejections, big outside work
+  const b = synthetic([
+    ...[1, 2, 3].map((n) => base('issue', n, { events: [decided('assigned', n)] })),
+    ...[11, 12, 13].map((n) => pullItem(n, { title: `Make the whole editor feel much faster ${n}`, pull: { ...sizes(n, 400, 9), files: ['lib/a.js'] } })),
+    ...[21, 22, 23].map((n) => pullItem(n, { events: [decided('closed', n)], pull: { merged: false, mergedAt: null, size: null, files: [], reviews: [], reviewComments: [] } })),
+  ]);
+  const [textA, textB] = [writeLearning(a), writeLearning(b)];
+  assert.deepEqual(problemsOf(textA, a), []);
+  assert.deepEqual(problemsOf(textB, b), []);
+  const lessons = (text, n) => [...text.matchAll(new RegExp(String.raw`## ${n}\. [^\n]*\n(?<body>[^]*?)(?=\n## |$)`, 'g'))].flatMap((m) => m.groups.body.split('\n').filter((l) => l.startsWith('- ')));
+  for (const n of [1, 2, 3, 5, 6]) {
+    const [one, two] = [lessons(textA, n), lessons(textB, n)];
+    assert.ok(one.length > 0 && two.length > 0, `section ${n} has lessons in both`);
+    assert.notDeepEqual(one, two, `section ${n} differs`);
+  }
+  assert.match(textA, /when a member labels it/);
+  assert.match(textB, /when a member assigns it/);
+  assert.match(textA, /carries a test file/);
+  assert.match(textB, /comes with no test file/);
+  assert.match(textA, /first gets words from a member/);
+  assert.match(textB, /closed with no word from a member/);
+  assert.match(textA, /range: lines 5-5; files 1-1/);
+  assert.match(textB, /range: lines 400-400; files 9-9/);
+  assert.match(textA, /start with a type and a colon/);
+  assert.match(textB, /are plain sentences/);
+  assert.doesNotMatch(textA + textB, /short title|A member wrote on/);
 });
 
 test('with --issues-only sections 2 and 5 describe accepted outside issues, and the check accepts that form', () => {
   const taken = [31, 32, 33].map((n) => base('issue', n, { events: [decided('labeled', n), decided('closed', n, 'completed')] }));
   const declined = base('issue', 34, { events: [decided('closed', 34, 'not_planned')] });
   const noBody = base('issue', 35, { body: null, events: [decided('assigned', 35)] });
-  const reviewed = pullItem(36, { pull: { ...pullItem(36).pull, reviews: [{ id: 1, author: member, at: day(36), state: 'approved', body: 'Fine.' }] } });
+  const reviewed = pullItem(36, { pull: withReviews(pullItem(36).pull, [{ id: 1, author: member, at: day(36), state: 'approved', body: 'This looks good to me.' }]) });
   const record = synthetic([...taken, declined, noBody, reviewed]);
   const text = writeLearning(record, { issuesOnly: true });
   assert.deepEqual(problemsOf(text, record), []);
   assert.match(text, /^form: issues-only$/m);
-  assert.match(text, /## 2\. Which outside issues they accept\n- An outside issue is accepted/);
-  assert.match(text, /## 5\. How big an outside issue they accept\n- An accepted outside issue is short\.[^]*range: words 3-3/);
+  assert.match(text, /## 2\. Which outside issues they accept\n- Outside issues a member decided on are more often taken up: 4 taken, 1 declined\./);
+  assert.match(text, /## 5\. How big an outside issue they accept\n- Accepted outside issues run words 3-3\.[^]*range: words 3-3/);
   assert.match(text, /counter: .*issues\/34/);
   assert.doesNotMatch(text, /review of pull request 36/);
   assert.match(writeLearning(record), /review of pull request 36/);
@@ -214,21 +270,57 @@ test('with --issues-only sections 2 and 5 describe accepted outside issues, and 
   assert.match(writeLearning(bodyless, { issuesOnly: true }), /## 5\. [^\n]*\n- No evidence/);
 });
 
-test('stated lessons route by what the member wrote on, and stay within what a member said', () => {
-  const issue = base('issue', 41, { comments: [{ id: 1, author: member, at: day(41), body: 'We take small steps. Not big ones.' }, { id: 2, author: member, at: 'unknown', body: 'No time.' }, { id: 3, author: member, at: day(41), body: null }, { id: 4, author: outsiderOf('sam'), at: day(41), body: 'Please add this.' }] });
-  const rejected = pullItem(42, { state: 'closed', pull: { ...pullItem(42).pull, merged: false, reviewComments: [{ id: 5, author: member, at: day(42), body: 'Too big.' }] }, comments: [{ id: 6, author: member, at: day(42), body: 'Closing.' }] });
-  const open = pullItem(43, { state: 'open', events: [], comments: [{ id: 10, author: member, at: day(44), body: 'Noted.' }], pull: { ...pullItem(43).pull, merged: false, reviewComments: [{ id: 7, author: member, at: day(43), body: 'Thanks.' }], reviews: [{ id: 8, author: member, at: day(43), state: 'commented', body: 'Looks fine.' }] } });
-  const accepted = pullItem(44, { pull: { ...pullItem(44).pull, reviewComments: [{ id: 9, author: member, at: day(44), body: 'Nice test.' }] } });
-  const record = synthetic([issue, rejected, open, accepted]);
+test('stated lessons are whole member sentences, routed by what the member said, never by the kind of item', () => {
+  const issue = base('issue', 41, { comments: [{ id: 1, author: member, at: day(41), body: 'We take small fixes with a test. Not big ones.' }, { id: 2, author: member, at: 'unknown', body: 'No time for this right now.' }, { id: 3, author: member, at: day(41), body: null }, { id: 4, author: outsiderOf('sam'), at: day(41), body: 'Please add this to the list.' }, { id: 5, author: member, at: day(41), body: 'Hey!' }] });
+  const rejected = pullItem(42, { state: 'closed', pull: { ...pullItem(42).pull, merged: false, reviewComments: [{ id: 5, author: member, at: day(42), body: 'This is too big, please split it up.' }] }, comments: [{ id: 6, author: member, at: day(42), body: 'Thanks for the report.' }, { id: 7, author: member, at: day(42), body: 'We will not take this change as it is out of scope.' }] });
+  const open = pullItem(43, { state: 'open', events: [], comments: [{ id: 10, author: member, at: day(44), body: 'Please rebase on main and squash the commits.' }], pull: { ...pullItem(43).pull, merged: false, reviewComments: [{ id: 7, author: member, at: day(43), body: '/review' }], reviews: [{ id: 8, author: member, at: day(43), state: 'commented', body: 'Looks fine to me and the tests pass.' }] } });
+  const record = synthetic([issue, rejected, open]);
   const text = writeLearning(record);
   assert.deepEqual(problemsOf(text, record), []);
-  assert.match(text, /## 1\. [^]*A member wrote on issue 41: We take small steps\.\n/);
-  assert.doesNotMatch(text, /No time|Please add/);
-  assert.match(text, /## 3\. [^]*Closing\.[^]*Too big\./);
-  assert.match(text, /## 6\. [^]*Noted\.[^]*Looks fine\.[^]*Thanks\./);
-  assert.match(text, /## 2\. [^]*Nice test\./);
-  const crowded = synthetic([base('issue', 50, { comments: [1, 2, 3, 4, 5].map((id) => ({ id, author: member, at: day(10 + id), body: `Thought ${id}.` })) })]);
-  assert.equal((writeLearning(crowded).match(/A member wrote on issue 50/g) ?? []).length, 3);
+  assert.match(text, /## 5\. [^]*too big, please split it up\./);
+  assert.match(text, /## 3\. [^]*out of scope\./);
+  assert.match(text, /## 6\. [^]*Please rebase on main and squash the commits\./);
+  assert.match(text, /## 2\. [^]*Looks fine to me and the tests pass\./);
+  assert.match(text, /## 1\. [^]*A member says what gets picked up \(on issue 41\): We take small fixes with a test\./);
+  assert.doesNotMatch(text, /No time|Please add|Hey!|Thanks for the report|\/review|Not big ones/);
+  const crowded = synthetic([base('issue', 50, { comments: [1, 2, 3, 4, 5].map((id) => ({ id, author: member, at: day(10 + id), body: `We take thought number ${id} first.` })) })]);
+  assert.equal((writeLearning(crowded).match(/\(on issue 50\)/g) ?? []).length, 3);
+});
+
+test('the check refuses a cut quote, a lesson that is only its quote, a template sentence and an old statement in section 4', () => {
+  const quote = 'We take issues that come with a clear report.';
+  const cut = swap(TEXT, `quote: "${quote}"`, 'quote: "We take issues that come with a clear rep"');
+  const result = problemsOf(cut).join('\n');
+  assert.match(result, /the quote is not in the record word for word|the quote is not a whole sentence/);
+  // a cut at a word boundary still is not a whole sentence
+  const half = swap(swap(TEXT, `quote: "${quote}"`, 'quote: "We take issues that come with"'), `): ${quote}`, '): We take issues that come with');
+  assert.match(problemsOf(half).join('\n'), /the quote is not a whole sentence of the source, it is cut: .*issues\/6 comment 60/);
+  const only = swap(TEXT, `A member says what gets picked up (on issue 6): ${quote}`, quote);
+  assert.match(problemsOf(only).join('\n'), /a stated lesson is only its quote/);
+  const template = swap(TEXT, 'A member says what gets picked up (on issue 6):', 'A member wrote on issue 6:');
+  assert.match(problemsOf(template).join('\n'), /a stated lesson is only its quote/);
+  // a page from the project's own site gives a section 4 lesson inside 6 months, and the same page 7 months old is refused
+  assert.match(TEXT, /## 4\. [^]*source: page https:\/\/example\.org\/roadmap-post/);
+  const old = fresh();
+  for (const p of old.pages) {p.date = '2024-07-15T10:00:00Z';}
+  assert.match(problemsOf(TEXT, old).join('\n'), /section 4, "A member states where the project goes \(on a project page\)[^"]*": a lesson in section 4 needs a member's words from the 6 months before 2025-03-01/);
+  // one old source among new ones is enough to refuse
+  const mixed = fresh();
+  mixed.pages.find((p) => p.address.endsWith('roadmap-post')).date = '2024-07-15T10:00:00Z';
+  assert.match(problemsOf(TEXT, mixed).join('\n'), /6 months before/);
+});
+
+test('a project page of the team counts as member words for section 4 when the page names no author or a member', () => {
+  const record = synthetic([]);
+  record.pages = [
+    { address: 'https://example.org/roadmap', author: null, authorOnTeam: null, date: `${DAY}T00:00:00Z`.replace(DAY, '2025-02-10'), editedLater: null, text: 'Our roadmap puts the new editor first. Cookies are tasty.' },
+    { address: 'https://example.org/guest', author: 'zed', authorOnTeam: false, date: '2025-02-10T10:00:00Z', editedLater: null, text: 'Our roadmap is whatever a guest says it is.' },
+    { address: 'https://example.org/stale', author: 'maya', authorOnTeam: true, date: '2024-06-10T10:00:00Z', editedLater: null, text: 'Our roadmap from long ago was something else.' },
+  ];
+  const text = writeLearning(record);
+  assert.deepEqual(problemsOf(text, record), []);
+  assert.match(text, /## 4\. [^\n]*\n- A member states where the project goes \(on a project page\): Our roadmap puts the new editor first\.\n[^]*newest: 2025-02-10/);
+  assert.equal((text.match(/source: page /g) ?? []).length, 1);
 });
 
 // ----- the command ---------------------------------------------------------
@@ -254,7 +346,7 @@ test('osstrich study write then check: exit 0, then exit 1 on a changed quote, w
   nodeFs.writeFileSync(path.join(ok.cwd, 'f.md'), TEXT);
   assert.equal(await studyRun(['check', 'f.md', '--from', 'study'], ok.deps), 0);
   assert.match(ok.deps.stdout.text, /learning file ok/);
-  nodeFs.writeFileSync(path.join(ok.cwd, 'f.md'), swap(TEXT, 'quote: "Kept comment"', 'quote: "Kept"'.replace('Kept"', 'Kept comments"')));
+  nodeFs.writeFileSync(path.join(ok.cwd, 'f.md'), swap(TEXT, 'quote: "We take issues that come with a clear report."', 'quote: "We take issues that come with a clear report.s"'));
   const bad = ok.deps;
   bad.stdout = createSink();
   assert.equal(await studyRun(['check', 'f.md', '--from', 'study'], bad), 1);
@@ -263,7 +355,7 @@ test('osstrich study write then check: exit 0, then exit 1 on a changed quote, w
   bad.stdout = createSink();
   assert.equal(await studyRun(['check', 'f.md', '--from', 'study'], bad), 1);
   assert.match(bad.stdout.text, /the day is 2025-03-02[^]*learning file has 1 fault\n/);
-  nodeFs.writeFileSync(path.join(ok.cwd, 'f.md'), swap(swap(TEXT, 'quote: "Kept comment"', 'quote: "Kept comments"'), 'day: 2025-03-01', 'day: 2025-03-02'));
+  nodeFs.writeFileSync(path.join(ok.cwd, 'f.md'), swap(swap(TEXT, 'quote: "We take issues that come with a clear report."', 'quote: "We take issues that come with a clear report.s"'), 'day: 2025-03-01', 'day: 2025-03-02'));
   bad.stdout = createSink();
   assert.equal(await studyRun(['check', 'f.md', '--from', 'study'], bad), 1);
   assert.match(bad.stdout.text, /learning file has 3 faults/);
