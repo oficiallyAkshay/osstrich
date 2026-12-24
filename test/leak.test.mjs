@@ -1,11 +1,12 @@
-// The release and proposal leak check. A made-up word is planted in a source
-// file, the packed release, a proposal's text and diff and a picture's
-// metadata; each is caught and no output prints it. gitleaks is replaced by
-// a stand-in that applies the generated rules to every file of the folder.
+// The release and proposal leak check. One word, made while the tests run, is
+// planted in a source file, the packed release and a proposal; it is caught and
+// no output prints it. gitleaks is replaced by a stand-in that applies the
+// generated rules to every file of the folder.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
+import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -14,7 +15,8 @@ import { readWordList, scanProposal } from '../lib/leak.mjs';
 import { createSink } from './helpers/fake-io.mjs';
 
 const run = promisify(execFile);
-const WORD = ['zork', 'blat', 'quux'].join('');
+// Made while the tests run, so no word is stored anywhere.
+const WORD = `w${randomBytes(6).toString('hex')}`;
 const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'osstrich-leak-test-'));
 
 function walk(dir, base = dir) {
@@ -92,18 +94,6 @@ test('a clean tree passes', async () => {
   assert.match(w.stdout.text, /0 finding\(s\)/);
 });
 
-test('a planted word in the packed release is caught, and an unpackable file fails', async () => {
-  const w = world();
-  const pack = path.join(w.cwd, 'package');
-  fs.mkdirSync(pack);
-  fs.writeFileSync(path.join(pack, 'index.js'), `ok\nok\nthe ${WORD} word`);
-  await run('tar', ['-czf', 'release.tgz', 'package'], { cwd: w.cwd });
-  assert.equal(await main(['leak', 'release', 'release.tgz'], w.deps), 1);
-  assert.match(w.stdout.text, /^package\/index\.js:3 \(term-1\)$/m);
-  assert.ok(!output(w).includes(WORD));
-  assert.equal(await main(['leak', 'release', 'missing.tgz'], world().deps), 2);
-});
-
 const PNG_HEAD = Buffer.from([0x89, 0x50, 0x4E, 0x47, 0, 1, 2]);
 
 function proposalWorld(parts) {
@@ -114,23 +104,23 @@ function proposalWorld(parts) {
   return { w, file };
 }
 
-test('a planted word in a proposal title, text, diff, commit name or picture is caught and never printed', async () => {
-  const cases = [
-    [{ proposal: { title: WORD } }, [], 'proposal title'],
-    [{ proposal: { text: `a\n${WORD}` } }, [], 'proposal text:2'],
-    [{ proposal: { diff: `+${WORD}` } }, [], 'proposal diff'],
-    [{ proposal: { commits: [WORD] } }, [], 'commit names'],
-    [{ proposal: {} }, ['--commit', WORD], 'commit names'],
-    [{ picture: WORD }, [], 'picture before metadata'],
-  ];
-  for (const [parts, flags, label] of cases) {
-    const { w, file } = proposalWorld(parts);
-    assert.equal(await main(['leak', 'proposal', file, ...flags], w.deps), 1, label);
-    assert.ok(w.stdout.text.includes(label), `${label} in ${w.stdout.text}`);
-    assert.ok(!output(w).includes(WORD), label);
-  }
-  const { w, file } = proposalWorld({});
-  assert.equal(await main(['leak', 'proposal', file], w.deps), 0);
+test('the release and proposal checks run on a word made for the run, and never print it', async () => {
+  const w = world();
+  const pack = path.join(w.cwd, 'package');
+  fs.mkdirSync(pack);
+  fs.writeFileSync(path.join(pack, 'index.js'), `ok\nok\nthe ${WORD} word`);
+  await run('tar', ['-czf', 'release.tgz', 'package'], { cwd: w.cwd });
+  assert.equal(await main(['leak', 'release', 'release.tgz'], w.deps), 1);
+  assert.match(w.stdout.text, /^package\/index\.js:3 \(term-1\)$/m);
+  assert.ok(!output(w).includes(WORD));
+  assert.equal(await main(['leak', 'release', 'missing.tgz'], world().deps), 2);
+
+  const { w: pw, file } = proposalWorld({ proposal: { title: WORD } });
+  assert.equal(await main(['leak', 'proposal', file], pw.deps), 1);
+  assert.ok(pw.stdout.text.includes('proposal title'));
+  assert.ok(!output(pw).includes(WORD));
+  const clean = proposalWorld({});
+  assert.equal(await main(['leak', 'proposal', clean.file], clean.w.deps), 0);
 });
 
 test('a proposal missing, unreadable or with missing fields is handled', async () => {

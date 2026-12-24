@@ -46,7 +46,7 @@ test('markPhase: an existing status.json with no .phases field at all (an older/
 });
 
 const repoRoot = '/repo';
-[removed]
+const homedir = '/sandbox';
 // The folder the caller names with --out.
 const runs = '/repo-runs';
 const OUT = ['--out', runs];
