@@ -278,7 +278,7 @@ test('with --issues-only sections 2 and 5 describe accepted outside issues, and 
   const taken = [31, 32, 33].map((n) => base('issue', n, { events: [decided('labeled', n), decided('closed', n, 'completed')] }));
   const declined = base('issue', 34, { events: [decided('closed', 34, 'not_planned')] });
   const noBody = base('issue', 35, { body: null, events: [decided('assigned', 35)] });
-  const reviewed = pullItem(36, { pull: withReviews(pullItem(36).pull, [{ id: 1, author: member, at: day(36), state: 'approved', body: 'This looks good to me.' }]) });
+  const reviewed = pullItem(36, { pull: withReviews(pullItem(36).pull, [{ id: 1, author: member, at: day(36), state: 'approved', body: 'A fix must come with a test.' }]) });
   const record = synthetic([...taken, declined, noBody, reviewed]);
   const text = writeLearning(record, { issuesOnly: true });
   assert.deepEqual(problemsOf(text, record), []);
@@ -299,14 +299,14 @@ test('with --issues-only sections 2 and 5 describe accepted outside issues, and 
 test('stated lessons are whole member sentences, routed by what the member said, never by the kind of item', () => {
   const issue = base('issue', 41, { comments: [{ id: 1, author: member, at: day(41), body: 'We take small fixes with a test. Not big ones.' }, { id: 2, author: member, at: 'unknown', body: 'No time for this right now.' }, { id: 3, author: member, at: day(41), body: null }, { id: 4, author: outsiderOf('sam'), at: day(41), body: 'Please add this to the list.' }, { id: 5, author: member, at: day(41), body: 'Hey!' }] });
   const rejected = pullItem(42, { state: 'closed', pull: { ...pullItem(42).pull, merged: false, reviewComments: [{ id: 5, author: member, at: day(42), body: 'This is too big, please split it up.' }] }, comments: [{ id: 6, author: member, at: day(42), body: 'Thanks for the report.' }, { id: 7, author: member, at: day(42), body: 'We will not take this change as it is out of scope.' }] });
-  const open = pullItem(43, { state: 'open', events: [], comments: [{ id: 10, author: member, at: day(44), body: 'Please rebase on main and squash the commits.' }], pull: { ...pullItem(43).pull, merged: false, reviewComments: [{ id: 7, author: member, at: day(43), body: '/review' }], reviews: [{ id: 8, author: member, at: day(43), state: 'commented', body: 'Looks fine to me and the tests pass.' }] } });
+  const open = pullItem(43, { state: 'open', events: [], comments: [{ id: 10, author: member, at: day(44), body: 'Please rebase on main and squash the commits.' }], pull: { ...pullItem(43).pull, merged: false, reviewComments: [{ id: 7, author: member, at: day(43), body: '/review' }], reviews: [{ id: 8, author: member, at: day(43), state: 'commented', body: 'Every fix needs a regression test.' }] } });
   const record = synthetic([issue, rejected, open]);
   const text = writeLearning(record);
   assert.deepEqual(problemsOf(text, record), []);
   assert.match(text, /## 5\. [^]*too big, please split it up\./);
   assert.match(text, /## 3\. [^]*out of scope\./);
   assert.match(text, /## 6\. [^]*Please rebase on main and squash the commits\./);
-  assert.match(text, /## 2\. [^]*Looks fine to me and the tests pass\./);
+  assert.match(text, /## 2\. [^]*Every fix needs a regression test\./);
   assert.match(text, /## 1\. [^]*A member says what gets picked up \(on issue 41\): We take small fixes with a test\./);
   assert.doesNotMatch(text, /No time|Please add|Hey!|Thanks for the report|\/review|Not big ones/);
   const crowded = synthetic([1, 2, 3, 4, 5].map((id) => base('issue', 50 + id, { comments: [{ id, author: member, at: day(10 + id), body: `We take thought number ${id} first.` }] })));
@@ -436,10 +436,18 @@ test('a quoted lesson must state a rule about its section: code, procedure, ques
     ['(u/reject-not-valid p/rejected :export "Export returned an empty or invalid image")))))))))', 3],
     ['**To reproduce**, open a draft and run this in the console:', 2],
     ['A number of any length is now limited to 100 instead of being dropped', 3],
+    ['We will not list every line item here.', 4],
+    ['The focused tests and full frontend CI pass.', 5],
+    ['Review was read-only; no tests were run.', 2],
+    ['Leaving this out of scope.', 3],
+    ['To apply a quick action to an entire block, open its block menu and select Rewrite.', 4],
   ];
   for (const [sentence, section] of no) {assert.equal(statesRule(sentence, section), false, sentence);}
   assert.equal(statesRule('We will not take this change as it is out of scope.', 3), true);
   assert.equal(statesRule('We plan to rewrite the editor next year.', 4), true);
+  assert.equal(statesRule('We will not build a mobile app this year.', 4), true);
+  assert.equal(statesRule('Please split this into smaller pull requests.', 5), true);
+  assert.equal(statesRule('A fix should include a regression test.', 2), true);
   // the check refuses a stated quote that states no rule, even when it is whole and by a member
   const record = synthetic([base('issue', 70, { comments: [{ id: 1, author: member, at: day(10), body: 'Want to see your name here next time?' }] })]);
   const text = writeLearning(record);
