@@ -1,0 +1,65 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { checkLearning, statesRule, writeLearning } from '../lib/study-learning.mjs';
+import { REPO } from './helpers/study-project.mjs';
+
+const member = { login: 'maya', member: true };
+const outsider = { login: 'sam', member: false };
+const at = (month, n) => new Date(Date.UTC(2025, month - 1, n, 10)).toISOString().replace('.000Z', 'Z');
+const base = (kind, number, createdAt, extra) => ({ repo: REPO, kind, number, author: outsider, createdAt, title: `Item ${number}`, body: 'one two three', state: 'open', labels: [], milestone: null, events: [], comments: [], links: [], ...extra });
+const recordOf = (items, direction = {}, pages = []) => ({
+  manifest: { repo: REPO, until: '2025-03-01T00:00:00Z', complete: true },
+  items: new Map(items.map((item) => [`${item.repo}/${item.kind}-${item.number}`, item])),
+  direction: { milestones: [], releases: [], boards: [], discussions: [], ...direction },
+  pages,
+});
+const section = (text, n) => text.split(/^## /m).find((block) => block.startsWith(`${n}. `));
+
+test('a project-owned source states direction in wider words and a release body is not judged as one change', () => {
+  assert.equal(statesRule('Real-time collaboration is now supported in the editor.', 4, true), false);
+  assert.equal(statesRule('We are working on real-time collaboration for the editor.', 4, true), true);
+  assert.equal(statesRule('Plugin support is coming soon to every plan.', 4, true), true);
+  assert.equal(statesRule('Plugin support is coming soon to every plan.', 4), false);
+  assert.equal(statesRule('The editor now supports plugins and we plan to open the registry.', 4, true), true);
+  assert.equal(statesRule('The editor now supports plugins and we plan to open the registry.', 4), false);
+  assert.equal(statesRule('Want to see your name here next time?', 4, true), false);
+});
+
+test('a release and a saved page answer section 4, and the check accepts them', () => {
+  const releases = [{ tag: 'v2', author: member, publishedAt: at(2, 1), body: 'Plugins now supports themes and we plan to open the registry.' }];
+  const pages = [{ address: 'https://example.org/roadmap', author: 'maya', authorOnTeam: true, date: at(2, 2), text: 'We are working on a faster renderer this quarter.' }];
+  const record = recordOf([], { releases }, pages);
+  const text = writeLearning(record);
+  assert.match(section(text, 4), /open the registry/);
+  assert.match(section(text, 4), /faster renderer/);
+  assert.deepEqual(checkLearning(text, record), []);
+});
+
+test('three items a member put toward one milestone make a seen direction lesson, two do not', () => {
+  const toward = (n, title) => base('issue', n, at(1, n), { milestone: title, events: [{ type: 'milestoned', at: at(1, n + 1), by: member, milestone: title }] });
+  const record = recordOf([toward(1, 'v3'), toward(2, 'v3'), toward(3, 'v3'), toward(4, 'v4'), toward(5, 'v4')]);
+  const text = writeLearning(record);
+  assert.match(section(text, 4), /v3/);
+  assert.match(section(text, 4), /claim: direction:milestone-v3/);
+  assert.doesNotMatch(section(text, 4), /v4/);
+  assert.deepEqual(checkLearning(text, record), []);
+  const forged = text.replace('direction:milestone-v3', 'direction:milestone-v4');
+  assert.ok(checkLearning(forged, record).length > 0);
+  // the milestoning is older than 6 months before the day: no lesson
+  const old = recordOf([1, 2, 3].map((n) => ({ ...toward(n, 'v3'), events: [{ type: 'milestoned', at: '2024-06-01T10:00:00Z', by: member, milestone: 'v3' }] })));
+  assert.match(section(writeLearning(old), 4), /No evidence/);
+});
+
+test('three rejected pull requests that a member closed with one reason label make a seen lesson for section 3', () => {
+  const rejected = (n, label) => base('pull', n, at(1, n), {
+    state: 'closed',
+    events: [{ type: 'labeled', at: at(1, n + 1), by: member, label }, { type: 'closed', at: at(1, n + 2), by: member }],
+    pull: { merged: false, mergedAt: null, size: { additions: 5, deletions: 1, changedFiles: 1 }, files: [], reviews: [], reviewComments: [] },
+  });
+  const record = recordOf([rejected(1, 'out of scope'), rejected(2, 'out of scope'), rejected(3, 'out of scope'), rejected(4, 'bug'), rejected(5, 'bug')]);
+  const text = writeLearning(record);
+  assert.match(section(text, 3), /out of scope/);
+  assert.match(section(text, 3), /claim: reject:label-out-of-scope/);
+  assert.doesNotMatch(section(text, 3), /claim: reject:label-bug/);
+  assert.deepEqual(checkLearning(text, record), []);
+});
