@@ -5,7 +5,7 @@ import { createFakeFs } from './helpers/fake-fs.mjs';
 import { createSink } from './helpers/fake-io.mjs';
 
 const repoRoot = '/repo';
-const homedir = '/home/tester';
+const homedir = '/sandbox';
 
 function baseDeps(overrides = {}) {
   return {

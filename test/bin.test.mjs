@@ -9,7 +9,7 @@ import { OsstrichError } from '../lib/errors.mjs';
 import { createFakeFs } from './helpers/fake-fs.mjs';
 import { createSink } from './helpers/fake-io.mjs';
 
-const homedir = '/home/tester';
+const homedir = '/sandbox';
 const cwd = '/repo';
 
 function baseDeps(overrides = {}) {

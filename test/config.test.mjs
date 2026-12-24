@@ -5,7 +5,7 @@ import { OsstrichError } from '../lib/errors.mjs';
 import { createFakeFs } from './helpers/fake-fs.mjs';
 
 const repoRoot = '/repo';
-const homedir = '/home/tester';
+const homedir = '/sandbox';
 
 test('loadConfig applies every built-in default when no file exists', () => {
   const fs = createFakeFs();
@@ -30,12 +30,12 @@ test('a classification/scrubTerms default containing ~ expands against homedir, 
       classification: '~/.osstrich/classification.md',
       scrubTerms: '${OSSTRICH_SCRUB_DIR:-~/.osstrich}/scrub-terms.txt',
     }),
-    '/home/tester/.osstrich/classification.md': '# classification',
-    '/home/tester/.osstrich/scrub-terms.txt': 'term\n',
+    '/sandbox/.osstrich/classification.md': '# classification',
+    '/sandbox/.osstrich/scrub-terms.txt': 'term\n',
   });
   const config = loadConfig({ repoRoot, fs, env: {}, homedir });
-  assert.equal(config.classification, '/home/tester/.osstrich/classification.md');
-  assert.equal(config.scrubTerms, '/home/tester/.osstrich/scrub-terms.txt');
+  assert.equal(config.classification, '/sandbox/.osstrich/classification.md');
+  assert.equal(config.scrubTerms, '/sandbox/.osstrich/scrub-terms.txt');
 });
 
 test('OSSTRICH_AGENT and OSSTRICH_MODEL win over configured agent values', () => {
@@ -54,7 +54,7 @@ test('OSSTRICH_AGENT and OSSTRICH_MODEL win over configured agent values', () =>
 
 test('expandString expands a leading ~ against homedir', () => {
   assert.equal(expandString('~', { env: {}, homedir }), homedir);
-  assert.equal(expandString('~/.osstrich', { env: {}, homedir }), '/home/tester/.osstrich');
+  assert.equal(expandString('~/.osstrich', { env: {}, homedir }), '/sandbox/.osstrich');
 });
 
 test('expandString expands ${VAR} and ${VAR:-default}', () => {
@@ -72,7 +72,7 @@ test('expandString expands ${VAR} and ${VAR:-default}', () => {
 test('expandString expands a leading ~ that only appears after ${VAR:-default} substitution', () => {
   assert.equal(
     expandString('${OPENCLAW_STATE_DIR:-~/.openclaw}/osstrich', { env: {}, homedir }),
-    '/home/tester/.openclaw/osstrich',
+    '/sandbox/.openclaw/osstrich',
   );
   assert.equal(
     expandString('${OPENCLAW_STATE_DIR:-~/.openclaw}/osstrich', { env: { OPENCLAW_STATE_DIR: '/abs/state' }, homedir }),

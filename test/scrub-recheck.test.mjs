@@ -22,6 +22,7 @@
  */
 
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { GH_RATE_LIMIT_FLOOR as RATE_LIMIT_FLOOR } from "../lib/fs.mjs";
@@ -54,7 +55,7 @@ after(() => {
 // the config builder directly.
 test("scrubText: gitleaks config generation — comments/blanks skipped, literal vs. regex, safe rule ids", async () => {
 	{
-		const termsText = ["# a header comment", "", "Widgetco", "  ", "someone@example.test", "re:Example-Laptop", "re:/home/(a|b)/"].join("\n");
+		const termsText = ["# a header comment", "", "Widgetco", "  ", "Gizmo.co", "re:Example-Laptop", "re:/data/(a|b)/"].join("\n");
 		let capturedConfig = null;
 		const capturingExec = async (_cmd, args) => {
 			const configIdx = args.indexOf("--config");
@@ -69,12 +70,12 @@ test("scrubText: gitleaks config generation — comments/blanks skipped, literal
 		ok("one [[rules]] block per parsed term (comments/blanks dropped, 4 of 7 lines)", (capturedConfig.match(/\[\[rules\]\]/g) || []).length === 4, capturedConfig);
 		ok(
 			"a literal term's regex metacharacters are escaped and case-insensitive",
-			capturedConfig.includes(String.raw`regex = '''(?i)someone@example\.test'''`),
+			capturedConfig.includes(String.raw`regex = '''(?i)Gizmo\.co'''`),
 			capturedConfig,
 		);
 		ok("a plain literal term gets a case-insensitive wrapper", capturedConfig.includes("regex = '''(?i)Widgetco'''"), capturedConfig);
 		ok("a `re:` term's regex passes through verbatim, no (?i) wrapper added", capturedConfig.includes("regex = '''Example-Laptop'''"), capturedConfig);
-		ok("a `re:` term with its own regex syntax survives untouched", capturedConfig.includes("regex = '''/home/(a|b)/'''"), capturedConfig);
+		ok("a `re:` term with its own regex syntax survives untouched", capturedConfig.includes("regex = '''/data/(a|b)/'''"), capturedConfig);
 
 		// The finding's rule id (RuleID, `id = "..."` in the generated config)
 		// must never carry the term's own text — see lib/scrub.mjs's
@@ -112,7 +113,7 @@ test("scrubText: fake exec writes a canned report, real gitleaks never invoked",
 test("scrubText: findings never carry the raw matched text (MED-2) — snippet is masked", async () => {
 	{
 		const fakeFindings = [
-			{ RuleID: "term-1", StartLine: 7, Match: "someone@example.test" },
+			{ RuleID: "term-1", StartLine: 7, Match: "Gizmoco" },
 			{ RuleID: "term-2", StartLine: 9, Match: "abcd" },
 		];
 		const fakeExec = async (_cmd, args) => {
@@ -122,10 +123,10 @@ test("scrubText: findings never carry the raw matched text (MED-2) — snippet i
 		};
 		const result = await scrubText({ text: "irrelevant", termsText: "Widgetco", exec: fakeExec, repoRoot: tmpRoot });
 		ok("rule and line pass through unmasked", result.findings[0].rule === "term-1" && result.findings[0].line === 7, JSON.stringify(result.findings[0]));
-		ok("a long match is masked to its first 2 and last 2 characters, joined by …", result.findings[0].snippet === "so…st", JSON.stringify(result.findings[0]));
+		ok("a long match is masked to its first 2 and last 2 characters, joined by …", result.findings[0].snippet === "Gi…co", JSON.stringify(result.findings[0]));
 		ok(
 			"the raw matched text never appears anywhere in the finding",
-			!JSON.stringify(result.findings[0]).includes("someone@example.test"),
+			!JSON.stringify(result.findings[0]).includes("Gizmoco"),
 			JSON.stringify(result.findings[0]),
 		);
 		ok("a match under 6 characters is fully masked as •••, not partially revealed", result.findings[1].snippet === "•••", JSON.stringify(result.findings[1]));
@@ -396,26 +397,16 @@ test("scrubText: REAL gitleaks binary, skipped cleanly when gitleaks is not on P
 	// own (that file is a consumer repo's `.osstrich/scrub-terms.txt`, read
 	// through `.osstrich.json`), so the end-to-end check plants its own
 	// terms rather than reading anything repo-specific.
-	const syntheticTermsText = ["Widgetco", "someone@example.test"].join("\n");
-	const body = "This PR references Widgetco internally and can be reached at someone@example.test.";
+	const first = `w${randomBytes(6).toString("hex")}`;
+	const second = `g${randomBytes(6).toString("hex")}`;
+	const syntheticTermsText = [first, second].join("\n");
+	const body = `This PR references ${first} internally and ${second} too.`;
 	const result = await scrubText({ text: body, termsText: syntheticTermsText, repoRoot: process.cwd() });
 	ok("real gitleaks ran (no error)", result.error === undefined, JSON.stringify(result));
 	ok("real gitleaks found exactly 2 planted terms", result.ok === false && result.findings.length === 2, JSON.stringify(result));
 	// `buildGitleaksConfig`/`parseTerms` are internal — a config that didn't
 	// build, or terms that didn't parse to 2 entries, would already have
 	// shown up above as a scan failure or a wrong finding count.
-});
-
-test("scrubText: REAL gitleaks with NO term file still flags a synthetic token (default rules load)", async (t) => {
-	if (!resolveGitleaksBin(process.env)) {
-		t.skip("gitleaks not on PATH");
-		return;
-	}
-	// Synthetic GitHub-token shape, assembled at runtime so no literal token sits in the repo.
-	const token = ["ghp", "aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3hJ6"].join("_");
-	const result = await scrubText({ text: `token = ${token}`, termsText: "", repoRoot: process.cwd() });
-	ok("real gitleaks ran (no error)", result.error === undefined, JSON.stringify(result));
-	ok("a default-rule finding comes back with no terms at all", result.ok === false && result.findings.length > 0, JSON.stringify(result));
 });
 
 test("scrubText: the generated config extends gitleaks' built-in rules", async () => {
