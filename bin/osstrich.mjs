@@ -30,7 +30,7 @@ Commands:
                                    turn that record into a learning file; every lesson has a source
   study check <file> --from <folder>
                                    check a learning file against the record (exit 1 on a fault)
-  study update <file> --from <folder> [--ours <file>] --out <file>
+  study update <file> --from <folder> [--ours <file>] --out <file> [--model <name>]
                                    carry a learning file to a newer record; contradicted lessons retire
   study test <owner/repo> --file <file> --from <folder> --out <file> --knowledge-ends <date> [--model <name>]
                                    test a learning file on decisions it has not seen (exit 1 unless all three pass)
