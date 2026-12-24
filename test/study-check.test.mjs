@@ -199,7 +199,7 @@ test('seen lessons state a habit of this team, with counters and checked numbers
   assert.match(text, /- A merge follows a recorded member approval: 4 of 5 merged\./);
   assert.match(text, /- Merged titles start with a type and a colon: 4 of 5 merged\./);
   assert.match(text, /- A pull request a member closes unmerged is closed with no word from a member: 3 of 3 closed\./);
-  assert.match(text, /- Merged outside pull requests mostly stay within lines 12-15; files 2-2: 4 of 5 sit inside, the band holding 80 percent from the median out\.[^]*counter: .*pull\/16/);
+  assert.match(text, /- Merged outside pull requests mostly stay within lines 12-15; files 2-2: 4 of 5 sit inside, the narrowest band holding 80 percent\.[^]*counter: .*pull\/16/);
   const wrong = swap(text, 'range: lines 12-15; files 2-2', 'range: lines 1-2; files 2-2');
   assert.match(problemsOf(wrong, record).join('\n'), /the numbers do not match the cases: lines 1-2/);
   assert.match(problemsOf(swap(text, 'measure: size', 'measure: mystery'), record).join('\n'), /the numbers do not match/);
@@ -218,15 +218,23 @@ test('seen lessons state a habit of this team, with counters and checked numbers
   assert.match(problemsOf(text.replace(/ {2}claim: .*\n/, ''), record).join('\n'), /states no claim/);
 });
 
-test('the size range is the band of 80 percent of merged outside pull requests, from the median out, with its share', () => {
+test('the size range is the band of 80 percent of merged outside pull requests, narrowest, with its share', () => {
   const lines = [3, 5, 6, 7, 8, 9, 10, 11, 12, 1000];
   const items = lines.map((l, i) => pullItem(11 + i, { pull: { ...pullItem(11 + i).pull, size: { additions: l, deletions: 0, changedFiles: i === 9 ? 40 : 2 } } }));
   const record = synthetic(items);
   const text = writeLearning(record);
-  // median 8.5: the 8 nearest are 6..12 and 5; the far 3 and the 1000 stay out
+  // the 8 in a row with the least spread are 5..12; the 3 and the 1000 stay out
   assert.match(text, /range: lines 5-12; files 2-2\n {2}share: 8 of 10/);
   assert.deepEqual(problemsOf(text, record), []);
   assert.match(problemsOf(swap(text, 'range: lines 5-12', 'range: lines 3-1000'), record).join('\n'), /the numbers do not match/);
+});
+
+test('the size range takes the lowest narrowest run when two runs spread the same, never one centred on the median', () => {
+  const items = [10, 11, 12, 13, 14, 15, 16, 17, 18, 100].map((l, i) => pullItem(11 + i, { pull: { ...pullItem(11 + i).pull, size: { additions: l, deletions: 0, changedFiles: 2 } } }));
+  const record = synthetic(items);
+  const text = writeLearning(record);
+  assert.match(text, /range: lines 10-17; files 2-2\n {2}share: 8 of 10/);
+  assert.deepEqual(problemsOf(text, record), []);
 });
 
 test('two projects with different decision habits get different lessons in sections 1, 2, 3, 5 and 6', () => {
