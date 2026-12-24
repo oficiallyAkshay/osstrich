@@ -29,7 +29,7 @@ test('outside issues the team mostly declines give a decline lesson in either fo
   }
 });
 
-test('a newer member statement retires an older member sentence', () => {
+test('a newer member statement retires an older member sentence', async () => {
   const first = [takenIssue(1, at(1, 5)), takenIssue(2, at(1, 6)), takenIssue(3, at(1, 7))];
   first[0].comments = [say(10, at(1, 8), 'We expect a changelog line with every change.')];
   const old = writeLearning(recordOf('2025-02-01', first));
@@ -37,7 +37,7 @@ test('a newer member statement retires an older member sentence', () => {
   const second = [...first, takenIssue(4, at(2, 3))];
   second[1].comments = [say(11, at(2, 5), 'We no longer expect a changelog line with every change.')];
   const record = recordOf('2025-03-01', second);
-  const text = updateLearning(old, record);
+  const text = await updateLearning(old, record, { judge: async ({ lesson, statement }) => /changelog/.test(lesson) && /no longer/.test(statement) });
   assert.deepEqual(checkLearning(text, record), []);
   const { retired } = /## Retired lessons\n(?<retired>[^]*)$/.exec(text).groups;
   assert.match(retired, /- A member states an expectation \(on issue 1\): We expect a changelog line/);
