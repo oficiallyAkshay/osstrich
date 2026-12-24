@@ -107,12 +107,15 @@ const reviewComments = {
 
 const edits = {
   6: [
-    { editedAt: '2025-02-19T10:00:00Z', editor: null },
-    { editedAt: '2025-03-06T10:00:00Z', editor: { login: 'maya' } },
+    { editedAt: '2025-03-06T10:00:00Z', editor: { login: 'maya' }, diff: 'Edited body LATER' },
+    { editedAt: '2025-02-19T10:00:00Z', editor: null, diff: 'First body six' },
   ],
   3: [],
   4: 'fail',
+  7: [{ editedAt: '2025-02-20T10:00:00Z', editor: { login: 'maya' }, diff: 'Cut list' }],
 };
+// A list GitHub cut at its page size lacks the oldest edit.
+const CUT = new Set(['7']);
 
 const milestones = [
   { number: 1, title: 'v1', description: 'First', due_on: null, created_at: '2025-01-01T10:00:00Z', closed_at: '2025-03-05T10:00:00Z' },
@@ -190,7 +193,7 @@ export function createRecordedGh({ hooks = {}, calls = [] } = {}) {
       if (topic === 'userContentEdits') {
         const found = edits[field('number')] ?? [];
         if (found === 'fail') {throw failure('query failed');}
-        return ok({ data: { repository: { issueOrPullRequest: { userContentEdits: { nodes: found } } } } });
+        return ok({ data: { repository: { issueOrPullRequest: { userContentEdits: { pageInfo: { hasNextPage: CUT.has(field('number')) }, nodes: found } } } } });
       }
       if (topic === 'projectsV2') {return ok({ data: { repository: { projectsV2: { nodes: boards } } } });}
       const size = Number(field('n'));
