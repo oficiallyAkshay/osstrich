@@ -299,7 +299,7 @@ function commandDeps(extra = {}) {
 
 test('osstrich study collect writes the folder and prints the counts read and the counts that exist', async () => {
   const { cwd, deps } = commandDeps();
-  const code = await main(['study', 'collect', REPO, '--until', DAY, '--limit', '5', '--cited', 'learning.md', '--sources', 'sources.txt', '--out', 'study'], deps);
+  const code = await main(['study', 'collect', REPO, '--until', DAY, '--limit', '5', '--jobs', '2', '--cited', 'learning.md', '--sources', 'sources.txt', '--out', 'study'], deps);
   assert.equal(code, 0, deps.stderr.text);
   assert.match(deps.stdout.text, /^read: issues open 4, closed 1; pull requests open 1, merged 1, rejected 1$/m);
   assert.match(deps.stdout.text, /^exist \(items created by the day.*\): issues open 3, closed 2; pull requests open 0, merged 2, rejected 1$/m);
