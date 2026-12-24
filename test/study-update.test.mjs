@@ -300,3 +300,48 @@ test('the check refuses a retired quote whose case is not in the record or is no
   const wrong = retired.replace(/quote: "[^\n]*"/, 'quote: "Something nobody said."');
   assert.match(checkLearning(wrong, AFTER).join('\n'), /not a quote by a member, word for word/);
 });
+
+test('the check names a retired lesson with a bad day, no case, or no quote of a member, word for word', async () => {
+  const retired = await updateLearning(OLD_WORDS, AFTER, { judge: async () => true });
+  const without = (key) => retired.replace(new RegExp(String.raw`\n {2}${key}: [^\n]*`), '');
+  assert.match(checkLearning(retired.replace(/ {2}retired: [^\n]*/, '  retired: 2099-01-01'), AFTER).join('\n'), /missing or after the day/);
+  assert.match(checkLearning(without('retired'), AFTER).join('\n'), /missing or after the day/);
+  assert.match(checkLearning(without('source'), AFTER).join('\n'), /case that ended it is not in the record/);
+  assert.match(checkLearning(without('quote'), AFTER).join('\n'), /not a quote by a member/);
+  assert.match(checkLearning(retired.replace(/quote: "(?<q>[^\n]*)"/, 'quote: $<q>'), AFTER).join('\n'), /not a quote by a member/);
+});
+
+test('a file that already retired lessons keeps them when it is updated again, and an unquoted quote of the old file is not trusted', async () => {
+  const retired = await updateLearning(OLD_WORDS, AFTER, { judge: async () => true });
+  const later = { ...AFTER, manifest: { ...AFTER.manifest, until: '2025-04-01T00:00:00Z' } };
+  const again = await updateLearning(retired, later, { judge: async () => false });
+  assert.match(again, /Retired lessons[^]*retired: 2025-03-01\n {2}source: [^\n]*comment 301\n {2}quote: "We no longer/);
+  assert.deepEqual(checkLearning(again, later), []);
+  const laterSecond = { ...SECOND, manifest: { ...SECOND.manifest, until: '2025-04-01T00:00:00Z' } };
+  const counted = await updateLearning(NEW, laterSecond);
+  assert.match(counted, /Retired lessons/);
+  assert.deepEqual(checkLearning(counted, laterSecond), []);
+  const loose = retired.replace(/quote: "(?<q>[^\n]*)"(?![^]*quote: ")/, "quote: $<q>");
+  const result = await updateLearning(loose, later, { judge: async () => false });
+  assert.match(result, /Retired lessons/);
+});
+
+test('study update takes a judge with a model but no agent command as a failure, and collects an item of ours the record lacks', async () => {
+  const cwd = folderOf(AFTER);
+  nodeFs.writeFileSync(path.join(cwd, '.osstrich.json'), JSON.stringify({ agent: { model: 'stand-in-1' } }));
+  nodeFs.writeFileSync(path.join(cwd, 'old.md'), OLD_WORDS);
+  const deps = { fs: nodeFs, stdout: createSink(), stderr: createSink(), cwd, env: {}, homedir: cwd, exec: async () => ({ stdout: 'OPPOSITE' }) };
+  await assert.rejects(studyRun(['update', 'old.md', '--from', '.', '--out', 'new.md'], deps), /must be `claude -p`/);
+  nodeFs.writeFileSync(path.join(cwd, 'ours.txt'), `Our items: https://github.com/${REPO}/issues/3\n`);
+  await assert.rejects(studyRun(['update', 'old.md', '--from', '.', '--ours', 'ours.txt', '--out', 'new.md'], deps), /must be `claude -p`/);
+});
+
+test('a lesson retired in the old file stays out until newer cases show its claim again', async () => {
+  const plain = [31, 32, 33, 34, 35, 36, 37].map((n) => pull(n, at(3, n - 20)));
+  const later = recordOf('2025-04-01', [...secondHalf(), ...plain]);
+  const result = await updateLearning(NEW, later);
+  assert.deepEqual(checkLearning(result, later), []);
+  assert.match(section(result, 2), /comes with no test file/);
+  const same = await updateLearning(NEW, recordOf('2025-04-01', secondHalf()));
+  assert.doesNotMatch(section(same, 2), /comes with no test file/);
+});
