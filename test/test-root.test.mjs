@@ -93,14 +93,15 @@ test('a killed run leaves its root and the next run removes it', async () => {
     const [first] = await new Promise((resolve) => {
       const timer = setInterval(() => {
         const found = roots(base);
-        if (found.length > 0 && readdirSync(path.join(base, found[0])).length > 0) {
-          clearInterval(timer);
-          resolve(found);
-        }
+        if (found.length === 0 || readdirSync(path.join(base, found[0])).length === 0) return;
+        clearInterval(timer);
+        resolve(found);
       }, 20);
     });
     killed.kill('SIGKILL');
-    await new Promise((resolve) => killed.on('close', resolve));
+    await new Promise((resolve) => {
+      killed.on('close', resolve);
+    });
     assert.deepEqual(roots(base), [first]);
     const next = spawnSync(process.execPath, [runner, '-e', ''], {
       env: { ...process.env, TMPDIR: base },
@@ -121,15 +122,18 @@ test('the runner stops its run on SIGTERM and removes the root', async () => {
     });
     await new Promise((resolve) => {
       const timer = setInterval(() => {
-        if (roots(base).length > 0) {
-          clearInterval(timer);
-          resolve();
-        }
+        if (roots(base).length === 0) return;
+        clearInterval(timer);
+        resolve();
       }, 20);
     });
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 200);
+    });
     run.kill('SIGTERM');
-    await new Promise((resolve) => run.on('close', resolve));
+    await new Promise((resolve) => {
+      run.on('close', resolve);
+    });
     assert.deepEqual(readdirSync(base), []);
   } finally {
     rmSync(base, { force: true, recursive: true });
