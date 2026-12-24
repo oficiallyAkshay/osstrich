@@ -5,7 +5,9 @@ import { createFakeFs } from './helpers/fake-fs.mjs';
 import { createSink, createFakePrompts } from './helpers/fake-io.mjs';
 
 const repoRoot = '/repo';
-const homedir = '/home/tester';
+import { randomBytes } from 'node:crypto';
+const homedir = '/sandbox';
+const SECRET = randomBytes(12).toString('hex');
 
 function makeExec(found) {
   return async (name) => {
@@ -111,14 +113,14 @@ test('init never prints or writes an env value, only names of missing vars', asy
   const stdout = createSink();
   const deps = baseDeps({
     stdout,
-    env: { ANTHROPIC_API_KEY: 'sk-super-secret', OSSTRICH_MODEL: 'sonnet' },
+    env: { ANTHROPIC_API_KEY: SECRET, OSSTRICH_MODEL: 'sonnet' },
     exec: makeExec(new Set(['claude'])),
   });
 
   const code = await initRun(['--yes'], deps);
 
   assert.equal(code, 0);
-  assert.doesNotMatch(stdout.text, /sk-super-secret/);
+  assert.doesNotMatch(stdout.text, new RegExp(SECRET));
   assert.doesNotMatch(stdout.text, /unset/); // both are set, so no hints at all
 });
 
