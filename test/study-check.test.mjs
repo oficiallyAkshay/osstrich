@@ -232,7 +232,7 @@ test('seen lessons state a habit of this team, with counters and checked numbers
   assert.match(text, /- A pull request that carries a test file is merged more often: 80 percent of 5 merged carry one, against 0 percent of 3 closed unmerged[^]*claim: fix-tests:with[^]*counter: .*pull\/16/);
   assert.match(text, /- A pull request that has a recorded member approval is merged more often: 80 percent of 5 merged have one, against 0 percent of 3 closed unmerged/);
   assert.match(text, /- A pull request that has a title that starts with a type and a colon is merged more often: 80 percent of 5 merged carry a prefix, against 0 percent of 3 closed unmerged/);
-  assert.match(text, /- Merged outside pull requests mostly stay within lines 12-15; files 2-2: 4 of 5 sit inside, the narrowest band holding 80 percent\.[^]*counter: .*pull\/16/);
+  assert.match(text, /- Merged outside pull requests mostly stay within lines 12-15; files 2-2: 4 of 5 sit inside, the widest band that leaves out a quarter of the record's pull requests\.[^]*counter: .*pull\/16/);
   const wrong = swap(text, 'range: lines 12-15; files 2-2', 'range: lines 1-2; files 2-2');
   assert.match(problemsOf(wrong, record).join('\n'), /the numbers do not match the cases: lines 1-2/);
   assert.match(problemsOf(swap(text, 'measure: size', 'measure: mystery'), record).join('\n'), /the numbers do not match/);
@@ -256,36 +256,36 @@ test('the size range is the band of 80 percent of merged outside pull requests, 
   const items = lines.map((l, i) => pullItem(11 + i, { pull: { ...pullItem(11 + i).pull, size: { additions: l, deletions: 0, changedFiles: i === 9 ? 40 : 2 } } }));
   const record = synthetic(items);
   const text = writeLearning(record);
-  // the 8 in a row with the least spread are 5..12; the 3 and the 1000 stay out
-  assert.match(text, /range: lines 5-12; files 2-2\n {2}share: 8 of 10/);
+  // 80 percent (8 in a row) would leave out only 2 of 10, under a quarter, so 7 in a row with the least spread, 5..11, are stated
+  assert.match(text, /range: lines 5-11; files 2-2\n {2}share: 7 of 10/);
   assert.deepEqual(problemsOf(text, record), []);
-  assert.match(problemsOf(swap(text, 'range: lines 5-12', 'range: lines 3-1000'), record).join('\n'), /the numbers do not match/);
+  assert.match(problemsOf(swap(text, 'range: lines 5-11', 'range: lines 3-1000'), record).join('\n'), /the numbers do not match/);
 });
 
 test('the size range takes the lowest narrowest run when two runs spread the same, never one centred on the median', () => {
   const items = [10, 11, 12, 13, 14, 15, 16, 17, 18, 100].map((l, i) => pullItem(11 + i, { pull: { ...pullItem(11 + i).pull, size: { additions: l, deletions: 0, changedFiles: 2 } } }));
   const record = synthetic(items);
   const text = writeLearning(record);
-  assert.match(text, /range: lines 10-17; files 2-2\n {2}share: 8 of 10/);
+  assert.match(text, /range: lines 10-16; files 2-2\n {2}share: 7 of 10/);
   assert.deepEqual(problemsOf(text, record), []);
 });
 
 test('two projects with different decision habits get different lessons in sections 1, 2, 5 and 6', () => {
   const sizes = (n, lines, files) => ({ ...pullItem(n).pull, size: { additions: lines, deletions: 0, changedFiles: files } });
-  const closedWith = (n, files) => pullItem(n, { events: [decided('closed', n)], pull: { merged: false, mergedAt: null, size: null, files, reviews: [], reviewComments: [] } });
+  const closedWith = (n, files, size) => pullItem(n, { events: [decided('closed', n)], pull: { merged: false, mergedAt: null, size, files, reviews: [], reviewComments: [] } });
   // project A: takes issues with long bodies, merges with tests and approvals, prefixed titles, small outside work
   const a = synthetic([
     ...[1, 2, 3].map((n) => base('issue', n, { body: LONG, events: [decided('labeled', n), decided('closed', n, 'completed')] })),
     ...[4, 5, 6].map((n) => base('issue', n, { state: 'open' })),
     ...[11, 12, 13].map((n) => pullItem(n, { title: `fix: item ${n}`, pull: withReviews(sizes(n, 5, 1), [approval(n, n)]) })),
-    ...[21, 22, 23].map((n) => closedWith(n, ['lib/a.js'])),
+    ...[21, 22, 23].map((n) => closedWith(n, ['lib/a.js'], { additions: 300, deletions: 0, changedFiles: 8 })),
   ]);
   // project B: takes issues with short bodies, merges with no tests and no approvals, plain titles, big outside work
   const b = synthetic([
     ...[1, 2, 3].map((n) => base('issue', n, { events: [decided('assigned', n)] })),
     ...[4, 5, 6].map((n) => base('issue', n, { body: LONG, state: 'open' })),
     ...[11, 12, 13].map((n) => pullItem(n, { title: `Make the whole editor feel much faster ${n}`, pull: { ...sizes(n, 400, 9), files: ['lib/a.js'] } })),
-    ...[21, 22, 23].map((n) => { const closed = closedWith(n, ['test/a.test.js']); return { ...closed, title: `fix: item ${n}`, pull: { ...closed.pull, reviews: [approval(n, n)] } }; }),
+    ...[21, 22, 23].map((n) => { const closed = closedWith(n, ['test/a.test.js'], { additions: 5, deletions: 0, changedFiles: 1 }); return { ...closed, title: `fix: item ${n}`, pull: { ...closed.pull, reviews: [approval(n, n)] } }; }),
   ]);
   const [textA, textB] = [writeLearning(a), writeLearning(b)];
   assert.deepEqual(problemsOf(textA, a), []);
@@ -488,4 +488,12 @@ test('a quoted lesson must state a rule about its section: code, procedure, ques
   assert.doesNotMatch(text, /name here/);
   const forged = swap(TEXT, 'quote: "We take issues that come with a clear report."', 'quote: "We take issues that come with a clear report?"');
   assert.ok(problemsOf(forged).length > 0);
+});
+
+test('no size range is stated when no band leaves out a quarter of the record', () => {
+  const items = [5, 5, 5, 5].map((l, i) => pullItem(11 + i, { pull: { ...pullItem(11 + i).pull, size: { additions: l, deletions: 0, changedFiles: 2 } } }));
+  const record = synthetic(items);
+  const text = writeLearning(record);
+  assert.doesNotMatch(text, /measure: size/);
+  assert.deepEqual(problemsOf(text, record), []);
 });

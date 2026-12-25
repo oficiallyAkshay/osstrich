@@ -465,7 +465,7 @@ test('study test refuses a missing flag, a stray argument and a bad repository w
   }
   await assert.rejects(command((from) => testArgs(from), { agent: { command: 'codex exec', model: 'm' } }), /must be `claude -p`/);
   await assert.rejects(command((from) => testArgs(from), { agent: { command: 'claude -p' } }), /no model named/);
-  await assert.rejects(command((from) => testArgs(from), { agent: {} }), /must be `claude -p`/);
+  await assert.rejects(command((from) => testArgs(from), { agent: {} }), /must be `claude -p` \(set OSSTRICH_AGENT/);
 });
 
 test('osstrich study test goes through the main entry and reports a failure as exit 2', async () => {
