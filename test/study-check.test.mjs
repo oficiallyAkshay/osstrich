@@ -523,3 +523,12 @@ test('the file says when the record has too few rejected pull requests to learn 
   assert.match(text, /Too few to learn signals that separate merged from rejected pull requests: the record holds 1 that/);
   assert.deepEqual(problemsOf(text, record), []);
 });
+
+test('the check refuses a stated quote that is a whole sentence of a member comment but states no rule', () => {
+  const record = synthetic([base('issue', 71, { comments: [{ id: 2, author: member, at: day(10), body: 'We decline requests that duplicate another one. Thanks.' }] })]);
+  const text = writeLearning(record);
+  const quote = 'We decline requests that duplicate another one.';
+  assert.ok(text.includes(quote), 'a stated lesson is written');
+  const forged = text.split(quote).join('Thanks.');
+  assert.match(problemsOf(forged, record).join('\n'), /states no rule about the question of section/);
+});
