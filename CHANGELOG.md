@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added: study write states a direction lesson from what a project shipped
+
+- When an area (a label of merged pull requests, such as editor or sdk) recurs in at least 3 member releases of the 6 months before the day, section 4 gets a seen lesson that cites those releases with a word for word quote from each. `study check` and `study update` hold it to the same rule. A saved page that gives no date of its own is dated by the newest release date it lists.
+
 ### Added: study collect --rejected reads pull requests closed unmerged first
 
 - `--rejected <n>` reads up to n pull requests closed unmerged, newest first and outside `--limit`, before the main walk, so a record fitted to a small `--limit` still holds the 40 rejected pull requests that section 3 needs. A rerun on the same folder reads nothing twice. GitHub search answers at most 1000 results, so n above that reads fewer.
