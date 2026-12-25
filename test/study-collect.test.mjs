@@ -407,3 +407,22 @@ test('jobs: items are read in parallel and the saved folder matches a one-at-a-t
     assert.deepEqual(readJson(many, file), readJson(single, file));
   }
 });
+
+test('rejected: pull requests closed unmerged are read first, outside the limit, and a rerun doubles nothing', async () => {
+  const out = tmp();
+  const recorded = createRecordedGh();
+  const manifest = await collect(out, recorded, { limit: 1, rejected: 5 });
+  assert.ok(recorded.calls.some((c) => c.startsWith('search/issues') && c.includes('per_page=3')), 'the search was read');
+  assert.equal(manifest.counts.read.pulls.rejected, manifest.counts.exist.pulls.rejected);
+  assert.ok(manifest.counts.read.pulls.rejected >= 1);
+  const again = await collect(out, createRecordedGh(), { limit: 1, rejected: 5 });
+  assert.deepEqual(again.counts.read, manifest.counts.read);
+  const plain = await collect(tmp(), createRecordedGh(), { limit: 1 });
+  assert.ok(manifest.counts.read.pulls.rejected >= plain.counts.read.pulls.rejected);
+});
+
+test('osstrich study collect: --rejected must be a positive number', async () => {
+  const { deps } = commandDeps();
+  assert.equal(await main(['study', 'collect', REPO, '--out', 'x', '--rejected', '0'], deps), 2);
+  assert.match(deps.stderr.text, /study: FAILED — --rejected is not a positive number: 0/);
+});

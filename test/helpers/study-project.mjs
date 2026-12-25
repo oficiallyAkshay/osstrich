@@ -206,7 +206,12 @@ export function createRecordedGh({ hooks = {}, calls = [] } = {}) {
     hooks.before?.(endpoint);
     const [path, query = ''] = endpoint.split('?', 2);
     if (path === 'rate_limit') {return ok({ resources: { core: { remaining: 4000, reset: 0 } } });}
-    if (path === 'search/issues') {return ok({ total_count: searchCount(decodeURIComponent(/q=(?<q>[^&]+)/.exec(query).groups.q)) });}
+    if (path === 'search/issues') {
+      const q = decodeURIComponent(/q=(?<q>[^&]+)/.exec(query).groups.q);
+      const day = /created:<=(?<day>[\d-]+)/.exec(q)?.groups.day;
+      const found = issues.filter((r) => r.pull_request && r.state === 'closed' && pulls[r.number].merged_at === null && (day === undefined || r.created_at.slice(0, 10) <= day));
+      return ok({ total_count: searchCount(q), items: /(?:^|&)page=/.test(query) ? page(found.toSorted((a, b) => b.created_at.localeCompare(a.created_at)), query) : [] });
+    }
     const parts = path.split('/');
     const [, owner, name, kind, number, sub] = parts;
     if (kind === 'issues' && number === undefined) {return ok(page(issues, query));}
