@@ -477,3 +477,29 @@ test('study collect rejects a --spare that is not a percent from 0 to 90', async
     await assert.rejects(studyRun(['collect', REPO, '--spare', bad, '--out', tmp()], { ...depsFor(createRecordedGh()), stdout: createSink(), stderr: createSink(), cwd: process.cwd() }), /--spare/);
   }
 });
+
+test('createGh waits after a refusal with no one listening, and the command says so on stderr', async () => {
+  const refuse = () => Object.assign(new Error('x'), { exitCode: 1, stdout: answer('{"message":"API rate limit exceeded"}', { status: '403 Forbidden', remaining: 0, reset: 130 }), stderr: '' });
+  const slept = [];
+  let isFirst = true;
+  const exec = async () => {
+    if (isFirst) {isFirst = false; throw refuse();}
+    return { stdout: '[1]' };
+  };
+  const quiet = createGh({ exec, sleep: async (ms) => { slept.push(ms); }, now: () => 100_000 });
+  assert.deepEqual(await quiet.get('x'), [1]);
+  assert.deepEqual(slept, [31_000]);
+
+  const { deps } = commandDeps();
+  let hasRefused = false;
+  const inner = deps.exec;
+  deps.exec = async (command, args, ...rest) => {
+    if (!hasRefused) {hasRefused = true; throw refuse();}
+    return inner(command, args, ...rest);
+  };
+  deps.sleep = async () => 0;
+  deps.now = () => 100_000;
+  const code = await main(['study', 'collect', REPO, '--until', DAY, '--spare', '20', '--out', 'study'], deps);
+  assert.equal(code, 0, deps.stderr.text);
+  assert.match(deps.stderr.text, /^osstrich study collect: GitHub refused the call; waiting 1 min$/m);
+});
