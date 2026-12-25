@@ -455,3 +455,25 @@ test('a releases page with no date of its own is dated by the newest release it 
   assert.equal(shapePage({ address: 'x', html, until: '2026-11-30', people }).left, true);
   assert.equal(shapePage({ address: 'x', html: '<p>Posted 2026-12-02</p>', until: null, people }).date, null);
 });
+
+test('createGh keeps the share --spare names, and says so before it waits', async () => {
+  const slept = [];
+  const said = [];
+  let time = 100_000;
+  const exec = async () => ({ stdout: answer('[1]', { remaining: 1000, reset: 130 }) });
+  const gh = createGh({ exec, sleep: async (ms) => { slept.push(ms); time += ms; }, now: () => time, spare: 0.1, onWait: (m) => { said.push(m); } });
+  await gh.get('x');
+  await gh.get('x');
+  assert.deepEqual(slept, []);
+  const strict = createGh({ exec, sleep: async (ms) => { slept.push(ms); time += ms; }, now: () => time, onWait: (m) => { said.push(m); } });
+  await strict.get('x');
+  await strict.get('x');
+  assert.deepEqual(slept, [31_000]);
+  assert.match(said[0], /waiting 1 min for the rest limit to reset.*50%/);
+});
+
+test('study collect rejects a --spare that is not a percent from 0 to 90', async () => {
+  for (const bad of ['95', 'x', '1.5']) {
+    await assert.rejects(studyRun(['collect', REPO, '--spare', bad, '--out', tmp()], { ...depsFor(createRecordedGh()), stdout: createSink(), stderr: createSink(), cwd: process.cwd() }), /--spare/);
+  }
+});
