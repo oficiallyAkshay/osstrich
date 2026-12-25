@@ -508,6 +508,15 @@ test('the size range is fitted to the older pull requests and must hold 8 of 10 
   assert.deepEqual(problemsOf(text, steady), []);
 });
 
+test('the size range takes the next narrowest run that holds the newest pull requests when sizes are heavy-tailed', () => {
+  const sizes = [1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 20, 30, 20, 25, 30, 30, 28, 22];
+  const merged = sizes.map((l, i) => pullItem(11 + i, { pull: { ...pullItem(11 + i).pull, size: { additions: l, deletions: 0, changedFiles: 2 } } }));
+  const record = synthetic([...merged, ...[31, 32, 33, 34, 35, 36, 37].map((n) => bareRejected(n))]);
+  const text = writeLearning(record);
+  assert.match(text, /measure: size\n {2}range: lines 1-30; files 2-2/);
+  assert.deepEqual(problemsOf(text, record), []);
+});
+
 test('the file says when the record has too few rejected pull requests to learn signals', () => {
   const record = synthetic([pullItem(11), pullItem(12), bareRejected(13)]);
   const text = writeLearning(record);

@@ -17,6 +17,7 @@
 ### Changed: study write fits the size range to older pull requests and says when too few were rejected
 
 - With 20 or more sized pull requests, the stated size range is fitted to the older 70 percent and kept only if 8 of 10 of the newest 30 percent sit inside it, so the file's range holds on pull requests it did not see. When the record holds fewer than 40 pull requests that a member closed unmerged, section 3 says so with the count: too few to learn signals that separate merged from rejected pull requests.
+- When the narrowest run of pull requests misses the newest ones (sizes with a long tail), `study write` takes the next narrowest run that holds 8 of 10 of them, instead of stating no size range.
 
 ### Fixed: study collect goes on past one missing item
 
