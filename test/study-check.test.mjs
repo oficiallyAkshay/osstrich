@@ -497,3 +497,20 @@ test('no size range is stated when no band leaves out a quarter of the record', 
   assert.doesNotMatch(text, /measure: size/);
   assert.deepEqual(problemsOf(text, record), []);
 });
+
+test('the size range is fitted to the older pull requests and must hold 8 of 10 of the newest', () => {
+  const build = (newest) => Array.from({ length: 20 }, (_, i) => pullItem(11 + i, { pull: { ...pullItem(11 + i).pull, size: { additions: i < 14 ? 10 + i : newest(i), deletions: 0, changedFiles: 2 } } }));
+  const drifted = synthetic(build(() => 500));
+  assert.doesNotMatch(writeLearning(drifted), /measure: size/);
+  const steady = synthetic(build((i) => 12 + (i % 3)));
+  const text = writeLearning(steady);
+  assert.match(text, /measure: size/);
+  assert.deepEqual(problemsOf(text, steady), []);
+});
+
+test('the file says when the record has too few rejected pull requests to learn signals', () => {
+  const record = synthetic([pullItem(11), pullItem(12), bareRejected(13)]);
+  const text = writeLearning(record);
+  assert.match(text, /Too few to learn signals that separate merged from rejected pull requests: the record holds 1 that/);
+  assert.deepEqual(problemsOf(text, record), []);
+});
