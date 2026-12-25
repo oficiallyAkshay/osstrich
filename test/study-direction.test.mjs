@@ -113,10 +113,16 @@ test('an area that recurs across member releases is a seen direction lesson, wit
   assert.match(section(text, 4), /source: release v1\.3/);
   assert.match(section(text, 4), /claim: shipped:area-pages/);
   assert.deepEqual(checkLearning(text, record), []);
-  // two releases are too few; a release by an outsider or older than 6 months does not count
+  // two releases are too few; a release older than 6 months does not count
   assert.match(section(writeLearning(recordOf(items, { releases: releases.slice(0, 2) })), 4), /No evidence/);
-  const mixed = [releases[0], releases[1], release('v0', 3, 'A faster editor for very large documents.', outsider), { ...releases[2], publishedAt: '2024-01-01T10:00:00Z' }];
+  const mixed = [releases[0], releases[1], { ...releases[2], publishedAt: '2024-01-01T10:00:00Z' }];
   assert.match(section(writeLearning(recordOf(items, { releases: mixed })), 4), /No evidence/);
+  // a release is the project's own words even when its release bot published it
+  const bot = { login: 'release-bot[bot]', member: false };
+  const byBot = recordOf(items, { releases: releases.map((r) => ({ ...r, author: bot })) });
+  const botText = writeLearning(byBot);
+  assert.match(section(botText, 4), /claim: shipped:area-editor/);
+  assert.deepEqual(checkLearning(botText, byBot), []);
   // a forged claim or a quote that is not in the release fails the check
   assert.ok(checkLearning(text.replace('shipped:area-editor', 'shipped:area-pages'), record).length > 0);
   assert.ok(checkLearning(text.replace('A faster editor', 'A slower editor'), record).length > 0);
