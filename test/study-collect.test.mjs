@@ -426,3 +426,18 @@ test('osstrich study collect: --rejected must be a positive number', async () =>
   assert.equal(await main(['study', 'collect', REPO, '--out', 'x', '--rejected', '0'], deps), 2);
   assert.match(deps.stderr.text, /study: FAILED — --rejected is not a positive number: 0/);
 });
+
+test('rejected: a rejected pull request that answered 404 is left out and not asked for again', async () => {
+  const gone = (endpoint) => { if (endpoint.startsWith(`repos/${REPO}/issues/8/timeline`)) { throw Object.assign(new Error('x'), { exitCode: 1, stdout: '{"message":"Not Found","status":"404"}', stderr: 'gh: Not Found (HTTP 404)' }); } };
+  const out = tmp();
+  const first = await collect(out, createRecordedGh({ hooks: { before: gone } }), { limit: 1, rejected: 20 });
+  assert.deepEqual(first.leftOut, [{ kind: 'pull', number: 8, reason: 'GitHub answered 404' }]);
+  const calls = [];
+  await collect(out, createRecordedGh({ calls, hooks: { before: gone } }), { limit: 1, rejected: 20 });
+  assert.equal(calls.filter((c) => c.startsWith(`repos/${REPO}/issues/8/timeline`)).length, 0);
+});
+
+test('osstrich study collect: --rejected is passed to the collection as a number', async () => {
+  const { deps } = commandDeps();
+  assert.equal(await main(['study', 'collect', REPO, '--out', 'x', '--rejected', '2'], deps), 0);
+});
