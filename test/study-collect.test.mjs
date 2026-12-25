@@ -259,6 +259,42 @@ test('createGh waits out a primary rate limit until the bucket resets, then carr
   assert.deepEqual(slept, [31_000]);
 });
 
+const answer = (body, { status = '200 OK', limit = 5000, remaining, reset }) => `HTTP/2.0 ${status}\r\nX-Ratelimit-Limit: ${limit}\r\nX-Ratelimit-Remaining: ${remaining}\r\nX-Ratelimit-Reset: ${reset}\r\n\r\n${body}`;
+
+test('createGh leaves half of an hourly limit: under half it waits for the reset, for that kind of call only', async () => {
+  const slept = [];
+  let time = 100_000;
+  let remaining = 2501;
+  const exec = async (_c, args) => {
+    assert.equal(args.at(-1), '-i');
+    remaining -= 1;
+    return { stdout: answer(args[1] === 'graphql' ? '{"data":{"a":1}}' : '[1]', { remaining: args[1] === 'graphql' ? 4000 : remaining, reset: 130 }) };
+  };
+  const gh = createGh({ exec, sleep: async (ms) => { slept.push(ms); time += ms; }, now: () => time });
+  assert.deepEqual(await gh.get('x'), [1]);
+  assert.deepEqual(await gh.get('x'), [1]);
+  assert.deepEqual(slept, []);
+  assert.deepEqual(await gh.graphql('q', {}), { a: 1 });
+  assert.deepEqual(slept, []);
+  remaining = 5000;
+  assert.deepEqual(await gh.get('x'), [1]);
+  assert.deepEqual(await gh.get('x'), [1]);
+  assert.deepEqual(slept, [31_000]);
+});
+
+test('createGh waits for the reset the refusal names, though rate_limit shows calls left', async () => {
+  const slept = [];
+  let isFirst = true;
+  const exec = async (_c, args) => {
+    assert.notEqual(args[1], 'rate_limit');
+    if (isFirst) {isFirst = false; throw Object.assign(new Error('x'), { exitCode: 1, stdout: answer('{"message":"API rate limit exceeded"}', { status: '403 Forbidden', remaining: 0, reset: 130 }), stderr: '' });}
+    return { stdout: '[1]' };
+  };
+  const gh = createGh({ exec, sleep: async (ms) => { slept.push(ms); }, now: () => 100_000 });
+  assert.deepEqual(await gh.get('x'), [1]);
+  assert.deepEqual(slept, [31_000]);
+});
+
 test('createGh waits a minute for a secondary limit or an unreadable limit, and gives up after five waits', async () => {
   const slept = [];
   const limited = (rateLimit) => async (_c, args) => {

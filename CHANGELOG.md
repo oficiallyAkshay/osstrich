@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed: study collect leaves half of the GitHub limit for others
+
+- `study collect` used every call the hour allows, so anything else on the same sign-in was refused until the reset. It now reads the limit from each answer and waits for the next hour when under half is left. A large project takes about twice as long. After a refusal it waits for the reset that answer names; `gh api rate_limit` can show calls left when there are none.
+
 ### Changed: study write states lessons that separate
 
 - A `seen` lesson about a pull request or an issue is now a contrast: the rate of a trait among merged pull requests (or taken issues) against its rate among pull requests closed unmerged (or issues left alone), with both rates in the sentence. It is written only when each side holds 3 cases and the rates differ by 20 points or more; a trait that does not separate gives no lesson. The base-rate lessons ("a merged pull request carries a test file: 187 of 265") and the lessons that counted only one side are gone. The size range rule is unchanged.
