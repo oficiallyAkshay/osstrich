@@ -126,8 +126,11 @@ test('the check refuses a direction lesson from an outsider and one that is 7 mo
   for (const r of outsider.direction.releases) {r.author.member = false;}
   for (const p of outsider.pages) {p.authorOnTeam = false;}
   const result = problemsOf(TEXT, outsider).join('\n');
-  assert.match(result, /by someone the record does not mark as a member: release v1\.0/);
+  assert.match(result, /by someone the record does not mark as a member: discussion 1/);
+  assert.match(result, /by someone the record does not mark as a member: page https:\/\/example\.org\/roadmap-post/);
   assert.match(result, /section 4, .*needs a member's words from the 6 months/);
+  // a release counts as the project's own words, even from a bot
+  assert.doesNotMatch(result, /member: release v1\.0/);
 
   const old = fresh();
   for (const r of old.direction.releases) {r.publishedAt = '2024-07-15T10:00:00Z';}
