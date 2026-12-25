@@ -94,3 +94,28 @@ test('three pull requests a member closed as not planned make a seen lesson for 
   assert.match(section(text, 3), /closed 3 of 3 rejected pull requests as not planned/);
   assert.deepEqual(checkLearning(text, record), []);
 });
+
+test('an area that recurs across member releases is a seen direction lesson, with word for word quotes', () => {
+  const merged = (n, labels) => base('pull', n, at(1, n), { labels, state: 'closed', pull: { merged: true, mergedAt: at(1, n + 1), reviews: [], reviewComments: [], files: [], size: null }, events: [{ type: 'closed', at: at(1, n + 1), by: member }] });
+  const items = [merged(1, ['editor']), merged(2, ['pages', 'bug'])];
+  const release = (tag, day, body, author = member) => ({ tag, author, publishedAt: at(2, day), body });
+  const releases = [
+    release('v1.1', 1, 'Better editor selection for long notes.\nFixed a crash in the sidebar menu.'),
+    release('v1.2', 2, 'The editor now keeps your cursor after undo.'),
+    release('v1.3', 3, 'A faster editor for very large documents.'),
+    release('v1.4', 4, 'Pages can be locked by their owner.'),
+  ];
+  const record = recordOf(items, { releases });
+  const text = writeLearning(record);
+  assert.match(section(text, 4), /claim: shipped:area-editor/);
+  assert.match(section(text, 4), /source: release v1\.3/);
+  assert.doesNotMatch(section(text, 4), /area-pages/);
+  assert.deepEqual(checkLearning(text, record), []);
+  // two releases are too few; a release by an outsider or older than 6 months does not count
+  assert.match(section(writeLearning(recordOf(items, { releases: releases.slice(0, 2) })), 4), /No evidence/);
+  const mixed = [releases[0], releases[1], release('v0', 3, 'A faster editor for very large documents.', outsider), { ...releases[2], publishedAt: '2024-01-01T10:00:00Z' }];
+  assert.match(section(writeLearning(recordOf(items, { releases: mixed })), 4), /No evidence/);
+  // a forged claim or a quote that is not in the release fails the check
+  assert.ok(checkLearning(text.replace('shipped:area-editor', 'shipped:area-pages'), record).length > 0);
+  assert.ok(checkLearning(text.replace('A faster editor', 'A slower editor'), record).length > 0);
+});

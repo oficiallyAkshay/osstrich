@@ -441,3 +441,14 @@ test('osstrich study collect: --rejected is passed to the collection as a number
   const { deps } = commandDeps();
   assert.equal(await main(['study', 'collect', REPO, '--out', 'x', '--rejected', '2'], deps), 0);
 });
+
+test('a releases page with no date of its own is dated by the newest release it lists', () => {
+  const people = { who: () => ({ member: true }) };
+  const html = '<h1>Releases</h1><p>v5.7.0 <time datetime="2026-12-02T09:00:00Z">Dec 2</time></p><p>v5.6.0 on 2026-11-10 and Oct 3, 2026 and 1 September 2026</p>';
+  assert.equal(shapePage({ address: 'x', html, until: null, people }).date, '2026-12-02T09:00:00Z');
+  const written = '<h2>Release notes</h2><p>Released 21 December 2026</p><p>Released Nov 4, 2026</p>';
+  assert.equal(shapePage({ address: 'x', html: written, until: null, people }).date, '2026-12-21T00:00:00Z');
+  // listing a day after the cut leaves the page out; a page that is no releases page stays undated
+  assert.equal(shapePage({ address: 'x', html, until: '2026-11-30', people }).left, true);
+  assert.equal(shapePage({ address: 'x', html: '<p>Posted 2026-12-02</p>', until: null, people }).date, null);
+});
