@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { checkLearning, statesRule, updateLearning, writeLearning } from '../lib/study-learning.mjs';
+import { shapePage } from '../lib/study-collect.mjs';
 import { REPO } from './helpers/study-project.mjs';
 
 const member = { login: 'maya', member: true };
@@ -126,4 +127,16 @@ test('an area that recurs across member releases is a seen direction lesson, wit
   // a forged claim or a quote that is not in the release fails the check
   assert.ok(checkLearning(text.replace('shipped:area-editor', 'shipped:area-pages'), record).length > 0);
   assert.ok(checkLearning(text.replace('A faster editor', 'A slower editor'), record).length > 0);
+});
+
+test('a saved releases page whose releases are dated, cut at the day, gives a section 4 lesson', () => {
+  const people = { who: () => ({ member: true }) };
+  const html = '<h1>Releases</h1><ul><li><h2>v3 <time datetime="2025-02-20T00:00:00Z">Feb 20, 2025</time></h2><p>We are building a faster renderer</p></li><li><h2>v2 2025-01-10</h2><p>Plugins are coming soon to every plan.</p></li></ul>';
+  const page = shapePage({ address: 'https://example.org/releases', html, until: '2025-02-01', people });
+  assert.equal(page.date, '2025-01-10T00:00:00Z');
+  const record = recordOf([], {}, [page]);
+  const text = writeLearning(record);
+  assert.match(section(text, 4), /coming soon/);
+  assert.doesNotMatch(section(text, 4), /renderer/);
+  assert.deepEqual(checkLearning(text, record), []);
 });
