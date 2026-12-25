@@ -63,3 +63,62 @@ test('review words and review comments of a member count for the time of a pull 
   assert.match(text, /claim: title-style:with\n {2}newest: 2025-01-12/);
   assert.match(text, /100 percent of 3 merged carry a prefix, against 0 percent of 3 closed unmerged/);
 });
+
+test('with no member-opened signal and no quotable reason, labels and who is rejected still fill sections 1 and 3', () => {
+  const issueOf = (n, when, extra) => base(n, when, { author: outsider, labels: [], assignees: [], ...extra });
+  // like a record where outsiders open every issue: taken ones carry "bug", the ones left alone carry "question"
+  const taken = [1, 2, 3, 4].map((n) => issueOf(n, at(1, n), { labels: ['bug'], assignees: ['maya'], events: [{ type: 'assigned', at: at(1, n), by: member, assignee: 'maya' }] }));
+  const left = [5, 6, 7, 8].map((n) => issueOf(n, at(1, n), { state: 'open', labels: ['question'] }));
+  const pull = (n, when, extra) => base(n, when, { kind: 'pull', title: `Plain ${n}`, pull: { merged: false, mergedAt: null, size: null, files: [], reviews: [], reviewComments: [] }, ...extra });
+  // closed unmerged by a member with a label that is no reason word; merged ones by members
+  const rejected = [11, 12, 13, 14].map((n) => pull(n, at(1, n), { events: [{ type: 'labeled', at: at(1, n), by: member, label: 'More Info Needed' }, { type: 'closed', at: at(1, n), by: member }] }));
+  const merged = [21, 22, 23, 24].map((n) => pull(n, at(1, n), { author: member, state: 'closed', events: [{ type: 'merged', at: at(1, n), by: member }], pull: { merged: true, mergedAt: at(1, n), size: null, files: [], reviews: [], reviewComments: [] } }));
+  const record = recordOf('2025-02-01', [...taken, ...left, ...rejected, ...merged]);
+  const text = writeLearning(record);
+  assert.deepEqual(checkLearning(text, record), []);
+  assert.match(text, /## 1\. What they pick\n- An issue that carries the label "bug" is taken up more often: 100 percent of 4 taken issues carry it, against 0 percent of 4 issues left alone/);
+  assert.match(text, /A pull request that carries the label "More Info Needed" is closed unmerged more often: 100 percent of 4 closed unmerged carry it, against 0 percent of 4 merged/);
+  assert.match(text, /claim: reject-label-more-info-needed:with/);
+  assert.match(text, /A pull request that an outsider opened is closed unmerged more often: 100 percent of 4 closed unmerged come from outsiders, against 0 percent of 4 merged/);
+  assert.doesNotMatch(text, /## 3\. [^\n]*\n- No evidence/);
+  // labels shared by both groups do not separate them: no lesson
+  const even = recordOf('2025-02-01', [...taken, ...left.map((i) => ({ ...i, labels: ['bug'] })), ...rejected, ...merged]);
+  assert.doesNotMatch(writeLearning(even), /pick-label/);
+});
+
+test('a member comment beside the closing of a rejected pull request is its reason even when it states no rule', () => {
+  const pull = (n, extra) => base(n, at(1, n), { kind: 'pull', pull: { merged: false, mergedAt: null, size: null, files: [], reviews: [], reviewComments: [] }, ...extra });
+  const closedBy = (n) => ({ type: 'closed', at: at(1, n), by: member });
+  const one = pull(31, { events: [closedBy(31)], comments: [say(70, at(1, 31), 'Thanks for the effort, we are closing this one today.')] });
+  const far = pull(32, { events: [closedBy(32)], comments: [say(71, at(3, 20), 'A comment written months after the closing happened.')] });
+  const code = pull(33, { events: [closedBy(33)], comments: [say(72, at(1, 33), 'Run `npm test` and send the output here.')] });
+  const record = recordOf('2025-02-01', [one, far, code]);
+  const text = writeLearning(record);
+  assert.deepEqual(checkLearning(text, record), []);
+  assert.match(text, /on pull request 31\): Thanks for the effort, we are closing this one today\./);
+  assert.doesNotMatch(text, /months after|npm test/);
+});
+
+test('a member comment beside the closing of an issue as not planned is its reason, marked ours when it is ours, and a closing with no usable date gives none', async () => {
+  const closedAs = (n, reason, when) => ({ type: 'closed', at: when, reason, by: member });
+  const planned = base(41, at(1, 11), { events: [closedAs(41, 'not_planned', at(1, 12))], comments: [say(80, at(1, 12), 'Thanks for the idea, we are closing this one today.')] });
+  const done = base(42, at(1, 13), { events: [closedAs(42, 'completed', at(1, 14))], comments: [say(81, at(1, 14), 'Fixed in the next release, thanks again.')] });
+  const undated = base(43, at(1, 15), { events: [closedAs(43, 'not_planned', 'unknown')], comments: [say(82, at(1, 15), 'We are closing this one without a date.')] });
+  const record = recordOf('2025-02-01', [planned, done, undated]);
+  const plain = writeLearning(record);
+  assert.deepEqual(checkLearning(plain, record), []);
+  assert.match(plain, /on issue 41\): Thanks for the idea, we are closing this one today\./);
+  const marked = await updateLearning(writeLearning(recordOf('2025-01-20', [done])), record, { ours: [{ repo: REPO, number: 41 }] });
+  assert.match(marked, /on our issue 41\): Thanks for the idea/);
+});
+
+test('several labels that separate the taken issues are all kept, the most carried first and equal ones by name', () => {
+  const issueOf = (n, extra) => base(n, at(1, n), { labels: [], events: [], ...extra });
+  const taken = [1, 2, 3, 4].map((n) => issueOf(n, { labels: n < 4 ? ['bug', 'triage', 'docs'] : ['bug', 'triage'], events: [{ type: 'assigned', at: at(1, n), by: member, assignee: 'maya' }] }));
+  const left = [5, 6, 7, 8].map((n) => issueOf(n, { state: 'open' }));
+  const record = recordOf('2025-02-01', [...taken, ...left]);
+  const text = writeLearning(record);
+  assert.deepEqual(checkLearning(text, record), []);
+  const order = ['bug', 'triage', 'docs'].map((label) => text.indexOf(`carries the label "${label}"`));
+  assert.ok(order.every((i) => i > 0) && order[0] < order[1] && order[1] < order[2]);
+});
