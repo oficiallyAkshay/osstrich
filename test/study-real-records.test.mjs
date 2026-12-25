@@ -5,7 +5,7 @@ import { checkLearning, writeLearning } from '../lib/study-learning.mjs';
 
 // Cut from records that `study collect --until 2026-12-23 --limit 300 --rejected 60` read from the two public projects.
 const load = (name) => {
-  const cut = JSON.parse(readFileSync(new URL(`./fixtures/study/${name}.json`, import.meta.url), 'utf8'));
+  const cut = JSON.parse(readFileSync(new URL(`fixtures/study/${name}.json`, import.meta.url), 'utf8'));
   return { ...cut, items: new Map(cut.items.map((item) => [`${item.repo}/${item.kind}-${item.number}`, item])) };
 };
 const section = (text, n) => text.split(/^## /m).find((part) => part.startsWith(`${n}. `));
