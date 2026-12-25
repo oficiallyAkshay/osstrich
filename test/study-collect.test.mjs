@@ -159,7 +159,7 @@ test('sources and cited pages: text, address, author, team, date; no provable da
   assert.deepEqual(pages.map((p) => p.address), ['https://example.org/edited', 'https://example.org/forum', 'https://example.org/roadmap-post']);
   const [edited, forum, post] = pages;
   assert.deepEqual([post.author, post.authorOnTeam, post.date], ['maya', true, '2025-02-14T10:00:00Z']);
-  assert.equal(post.text, 'Plans & goals We plan to take <small> steps.');
+  assert.equal(post.text, 'Plans & goals\nWe plan to take <small> steps.');
   assert.deepEqual([forum.author, forum.authorOnTeam, forum.date], [null, null, '2025-02-20T10:00:00Z']);
   assert.deepEqual([edited.authorOnTeam, edited.text, edited.editedLater], [null, null, '2025-03-09T10:00:00Z']);
   const reasons = Object.fromEntries(manifest.pages.filter((p) => !p.saved).map((p) => [p.address.split('/').pop(), p.reason]));
@@ -451,8 +451,19 @@ test('a releases page with no date of its own is dated by the newest release it 
   const odd = '<h2>Release notes</h2><time datetime="soon">soon</time><time datetime="2026-12-09T00:00:00Z">9 Dec</time> and 2026-12-01';
   assert.equal(shapePage({ address: 'x', html: odd, until: null, people }).date, '2026-12-09T00:00:00Z');
   assert.equal(shapePage({ address: 'x', html: '<h2>Release notes</h2><p>none yet</p>', until: null, people }).date, null);
-  // listing a day after the cut leaves the page out; a page that is no releases page stays undated
-  assert.equal(shapePage({ address: 'x', html, until: '2026-11-30', people }).left, true);
+  // under a cut, the page is dated by the newest release the cut leaves in, and entries listed after the cut are taken out
+  const cut = shapePage({ address: 'x', html: '<h1>Releases</h1><p>v5.7.0 Dec 2, 2026 We are building the editor.</p><p>v5.6.0 2026-11-10 We are working on sync.</p>', until: '2026-11-30', people });
+  assert.equal(cut.date, '2026-11-10T00:00:00Z');
+  assert.equal(cut.text.includes('editor'), false);
+  assert.equal(cut.text.includes('sync'), true);
+  assert.equal(shapePage({ address: 'x', html: '<h1>Releases</h1><p>v5.7.0 Dec 2, 2026</p>', until: '2026-11-30', people }).left, true);
+  const oldestFirst = shapePage({ address: 'x', html: '<h1>Releases</h1><p>Intro.</p><p>2026-11-10 We are working on sync.</p><p>2026-12-02 We are building the editor.</p>', until: '2026-11-30', people });
+  assert.deepEqual([oldestFirst.text.includes('sync'), oldestFirst.text.includes('editor'), oldestFirst.text.includes('Intro')], [true, false, true]);
+  // a page that lists two days is a listing whatever it is called; no page with one day and no such word is
+  const two = shapePage({ address: 'x', html: '<h1>Updates</h1><p>Jan 5, 2026 a</p><p>Feb 6, 2026 b</p>', until: null, people });
+  assert.equal(two.date, '2026-02-06T00:00:00Z');
+  // a later day that only a <time> tag shows cannot be cut out of the text
+  assert.equal(shapePage({ address: 'x', html: '<h1>Releases</h1><time datetime="2026-12-05T00:00:00Z">new</time><p>2026-11-10 old</p>', until: '2026-11-30', people }).text, null);
   assert.equal(shapePage({ address: 'x', html: '<p>Posted 2026-12-02</p>', until: null, people }).date, null);
 });
 
