@@ -266,17 +266,18 @@ test('the run refuses a window inside what the model knows', async () => {
   await assert.rejects(go(standardItems(), standIn(helpful), { model: undefined }), /no model named/);
 });
 
-test('the run refuses a size range that takes in everything, and accepts one that leaves out a quarter', async () => {
-  const everything = learningFile().replace('lines 1-100; files 1-3', 'lines 0-100000; files 0-1000');
-  await assert.rejects(go(standardItems(), standIn(helpful), { file: everything }), (error) => {
-    assert.match(error.message, /leaves out 0 of 36 pull requests in the record, under a quarter/);
-    assert.match(error.hint, /a range of everything cannot pass/);
-    return true;
-  });
-  // 12 of 36 are big: exactly a third is left out. A range that leaves out 9 of 36 (exactly a quarter) passes the check.
-  const items = standardItems().map((item) => (item.kind === 'pull' ? pull(item.number, { merged: true, lines: item.number <= 9 ? 800 : 20 }) : item));
-  const { report } = await go(items, standIn(helpful));
-  assert.equal(report.tests.size.status, 'fail');
+test('the run counts the quarter on pull requests opened up to the file\'s day, not on the window', async () => {
+  const older = (number, lines) => ({ ...pull(number, { merged: true, lines }), createdAt: '2025-02-01T10:00:00Z', author: { login: 'maint', member: true } });
+  const history = [...[1, 2, 3, 4].map((n) => older(900 + n, 20)), older(905, 800), older(906, 800), older(907, 800), older(908, 800)];
+  // every window pull is inside the range, so only the older record leaves anything out: 4 of 8, half
+  const { report } = await go([...standardItems(), ...history], standIn(helpful));
+  assert.equal(report.tests.size.status, 'pass');
+  // with only 1 of 8 older pulls out, the range is nearly everything and the run refuses
+  const nearly = [...[1, 2, 3, 4, 5, 6, 7].map((n) => older(900 + n, 20)), older(908, 800)];
+  await assert.rejects(go([...standardItems(), ...nearly], standIn(helpful)), /leaves out 1 of 8 pull requests in the record up to the file's day, under a quarter/);
+  // a record with no older pull requests leaves nothing to count, so nothing is refused
+  const alone = await go(standardItems(), standIn(helpful));
+  assert.ok(alone.report);
 });
 
 test('the run refuses a file or record of another project, or a file with no day', async () => {
