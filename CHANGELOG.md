@@ -6,6 +6,10 @@
 
 - A `seen` lesson about a pull request or an issue is now a contrast: the rate of a trait among merged pull requests (or taken issues) against its rate among pull requests closed unmerged (or issues left alone), with both rates in the sentence. It is written only when each side holds 3 cases and the rates differ by 20 points or more; a trait that does not separate gives no lesson. The base-rate lessons ("a merged pull request carries a test file: 187 of 265") and the lessons that counted only one side are gone. The size range rule is unchanged.
 
+### Changed: study write fits the size range to older pull requests and says when too few were rejected
+
+- With 20 or more sized pull requests, the stated size range is fitted to the older 70 percent and kept only if 8 of 10 of the newest 30 percent sit inside it, so the file's range holds on pull requests it did not see. When the record holds fewer than 40 pull requests that a member closed unmerged, section 3 says so with the count: too few to learn signals that separate merged from rejected pull requests.
+
 ### Fixed: study collect goes on past one missing item
 
 - When GitHub answers 404 or 410 for one issue or pull request, `study collect` leaves it out, saves its number and the reason in the manifest, and goes on. A resumed run does not ask for it again, and the printed counts say how many items were left out. Any other failure still stops the run.
