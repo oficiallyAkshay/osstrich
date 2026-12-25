@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added: study collect --rejected reads pull requests closed unmerged first
+
+- `--rejected <n>` reads up to n pull requests closed unmerged, newest first and outside `--limit`, before the main walk, so a record fitted to a small `--limit` still holds the 40 rejected pull requests that section 3 needs. A rerun on the same folder reads nothing twice. GitHub search answers at most 1000 results, so n above that reads fewer.
+
 ### Fixed: study collect leaves half of the GitHub limit for others
 
 - `study collect` used every call the hour allows, so anything else on the same sign-in was refused until the reset. It now reads the limit from each answer and waits for the next hour when under half is left. A large project takes about twice as long. After a refusal it waits for the reset that answer names; `gh api rate_limit` can show calls left when there are none.
