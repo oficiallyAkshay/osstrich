@@ -104,12 +104,14 @@ test('an area that recurs across member releases is a seen direction lesson, wit
     release('v1.2', 2, 'The editor now keeps your cursor after undo.'),
     release('v1.3', 3, 'A faster editor for very large documents.'),
     release('v1.4', 4, 'Pages can be locked by their owner.'),
+    release('v1.5', 5, 'Pages load faster on slow links.'),
+    release('v1.6', 6, 'Nested pages can be moved by dragging.'),
   ];
   const record = recordOf(items, { releases });
   const text = writeLearning(record);
   assert.match(section(text, 4), /claim: shipped:area-editor/);
   assert.match(section(text, 4), /source: release v1\.3/);
-  assert.doesNotMatch(section(text, 4), /area-pages/);
+  assert.match(section(text, 4), /claim: shipped:area-pages/);
   assert.deepEqual(checkLearning(text, record), []);
   // two releases are too few; a release by an outsider or older than 6 months does not count
   assert.match(section(writeLearning(recordOf(items, { releases: releases.slice(0, 2) })), 4), /No evidence/);

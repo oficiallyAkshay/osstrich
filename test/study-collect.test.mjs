@@ -448,6 +448,9 @@ test('a releases page with no date of its own is dated by the newest release it 
   assert.equal(shapePage({ address: 'x', html, until: null, people }).date, '2026-12-02T09:00:00Z');
   const written = '<h2>Release notes</h2><p>Released 21 December 2026</p><p>Released Nov 4, 2026</p>';
   assert.equal(shapePage({ address: 'x', html: written, until: null, people }).date, '2026-12-21T00:00:00Z');
+  const odd = '<h2>Release notes</h2><time datetime="soon">soon</time><time datetime="2026-12-09T00:00:00Z">9 Dec</time> and 2026-12-01';
+  assert.equal(shapePage({ address: 'x', html: odd, until: null, people }).date, '2026-12-09T00:00:00Z');
+  assert.equal(shapePage({ address: 'x', html: '<h2>Release notes</h2><p>none yet</p>', until: null, people }).date, null);
   // listing a day after the cut leaves the page out; a page that is no releases page stays undated
   assert.equal(shapePage({ address: 'x', html, until: '2026-11-30', people }).left, true);
   assert.equal(shapePage({ address: 'x', html: '<p>Posted 2026-12-02</p>', until: null, people }).date, null);
