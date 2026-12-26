@@ -21,7 +21,7 @@ export default [
   },
   js.configs.all,
   n.configs["flat/recommended-module"],
-  unicorn.configs["flat/recommended"],
+  unicorn.configs.recommended,
   {
     languageOptions: {
       ecmaVersion: 2024,
@@ -274,6 +274,20 @@ export default [
       // config/env/inventory modules; collapsing that distinction would
       // lose information the callers rely on.
       "unicorn/no-null": "off",
+
+      // --- finds new with unicorn 81, each a style preference ---
+
+      // Documentation blocks here keep their leading asterisks.
+      "unicorn/no-asterisk-prefix-in-documentation-comments": "off",
+      // `??` also covers null, which a default parameter or destructuring default does not.
+      "unicorn/prefer-default-parameters": "off",
+      // Test helpers keep parameters that name what each value is.
+      "unicorn/no-unnecessary-parameters": "off",
+      // Escapes written inline show the exact character matched.
+      "unicorn/no-magic-escape-sequences": "off",
+      // Separate guards keep one reason each.
+      "unicorn/prefer-combined-guards": "off",
+      "unicorn/prefer-minimal-ternary": "off", // the whole-expression ternary reads more plainly
     },
   },
   {
