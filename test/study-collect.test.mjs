@@ -465,6 +465,10 @@ test('a releases page with no date of its own is dated by the newest release it 
   // a later day that only a <time> tag shows cannot be cut out of the text
   assert.equal(shapePage({ address: 'x', html: '<h1>Releases</h1><time datetime="2026-12-05T00:00:00Z">new</time><p>2026-11-10 old</p>', until: '2026-11-30', people }).text, null);
   assert.equal(shapePage({ address: 'x', html: '<p>Posted 2026-12-02</p>', until: null, people }).date, null);
+  // GitHub dates a release with <relative-time datetime>, which counts like <time>
+  const gh = '<h1>Releases</h1><relative-time class="no-wrap" prefix="" datetime="2026-12-02T13:52:33Z">Dec 2</relative-time><p>v5.7.0 We are building the editor.</p>';
+  assert.equal(shapePage({ address: 'x', html: gh, until: null, people }).date, '2026-12-02T13:52:33Z');
+  assert.equal(shapePage({ address: 'x', html: gh, until: '2026-11-30', people }).left, true);
 });
 
 test('createGh keeps the share --spare names, and says so before it waits', async () => {
