@@ -5,7 +5,7 @@ import { createFakeFs } from './helpers/fake-fs.mjs';
 import { createSink } from './helpers/fake-io.mjs';
 
 const repoRoot = '/repo';
-const homedir = '/home/tester';
+const homedir = '/sandbox';
 
 function baseDeps(overrides = {}) {
   return {
@@ -31,9 +31,8 @@ test('config set writes a numeric key as a number and a list key as a comma-sepa
   const deps = baseDeps();
   assert.equal(await configRun(['set', 'maxFileBytes', '1024'], deps), 0);
   assert.equal(await configRun(['set', 'skipDirs', 'node_modules, dist,,vendor'], deps), 0);
-  assert.equal(await configRun(['set', 'stateDir', '/tmp/osstrich-state'], deps), 0);
   const saved = JSON.parse(deps.fs.readFileSync('/repo/.osstrich.json', 'utf8'));
-  assert.deepEqual(saved, { maxFileBytes: 1024, skipDirs: ['node_modules', 'dist', 'vendor'], stateDir: '/tmp/osstrich-state' });
+  assert.deepEqual(saved, { maxFileBytes: 1024, skipDirs: ['node_modules', 'dist', 'vendor'] });
 });
 
 test('config set of a key the schema does not hold, named like an object built-in, saves the text and never throws', async () => {

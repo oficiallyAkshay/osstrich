@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { readStatus, writeStatus, markPhase } from '../lib/status.mjs';
 import { run as statusRun } from '../lib/commands/status.mjs';
-import { loadConfig } from '../lib/config.mjs';
 import { createFakeFs } from './helpers/fake-fs.mjs';
 import { createSink } from './helpers/fake-io.mjs';
 
@@ -47,9 +46,10 @@ test('markPhase: an existing status.json with no .phases field at all (an older/
 });
 
 const repoRoot = '/repo';
-const homedir = '/home/tester';
-// This repository's runs folder under the default state dir.
-const runs = loadConfig({ repoRoot, fs: createFakeFs(), env: {}, homedir }).runsDir;
+const homedir = '/sandbox';
+// The folder the caller names with --out.
+const runs = '/repo-runs';
+const OUT = ['--out', runs];
 
 function baseDeps(overrides = {}) {
   return {
@@ -66,7 +66,7 @@ function baseDeps(overrides = {}) {
 test('status exits 2 when no run exists at all', async () => {
   const stderr = createSink();
   const deps = baseDeps({ stderr });
-  const code = await statusRun([], deps);
+  const code = await statusRun(OUT, deps);
   assert.equal(code, 2);
   assert.match(stderr.text, /no run exists/);
 });
@@ -91,7 +91,7 @@ test('status defaults to the run that started last and prints one line per phase
 
   const stdout = createSink();
   const deps = baseDeps({ fs, stdout });
-  const code = await statusRun([], deps);
+  const code = await statusRun(OUT, deps);
 
   assert.equal(code, 0);
   assert.match(stdout.text, /inventory failed attempts=2 error=boom/);
@@ -115,7 +115,7 @@ test('status: a run listed after the newest, with an earlier started_at, never r
 
   const stdout = createSink();
   const deps = baseDeps({ fs, stdout });
-  const code = await statusRun([], deps);
+  const code = await statusRun(OUT, deps);
 
   assert.equal(code, 0);
   assert.match(stdout.text, /inventory done attempts=1/);
@@ -136,7 +136,7 @@ test('status --run <id> reads that specific run, even if not newest', async () =
 
   const stdout = createSink();
   const deps = baseDeps({ fs, stdout });
-  const code = await statusRun(['--run', '2026-01-01-old'], deps);
+  const code = await statusRun([...OUT, '--run', '2026-01-01-old'], deps);
 
   assert.equal(code, 0);
   assert.match(stdout.text, /inventory done attempts=1/);
@@ -146,7 +146,7 @@ test('status --run <id> reads that specific run, even if not newest', async () =
 test('status --run <id> exits 2 when that run does not exist', async () => {
   const stderr = createSink();
   const deps = baseDeps({ stderr });
-  const code = await statusRun(['--run', 'nope'], deps);
+  const code = await statusRun([...OUT, '--run', 'nope'], deps);
   assert.equal(code, 2);
   assert.match(stderr.text, /no run exists/);
 });
@@ -158,7 +158,7 @@ for (const flag of ['--bogus', '--help', '-h']) {
     const stderr = createSink();
     const code = await statusRun([flag], baseDeps({ fs, stdout, stderr }));
     assert.equal(code, 2);
-    assert.match(stderr.text, /usage: osstrich status \[--run <id>\]/);
+    assert.match(stderr.text, /usage: osstrich status --out <path> \[--run <id>\]/);
     assert.equal(stdout.text, '');
   });
 }
@@ -167,7 +167,25 @@ test('status: a status.json with no .phases field at all prints nothing, never t
   const fs = createFakeFs({ [`${runs}/run-1/status.json`]: JSON.stringify({ updatedAt: '2026-01-01T00:00:00.000Z' }) });
   const stdout = createSink();
   const deps = baseDeps({ fs, stdout });
-  const code = await statusRun(['--run', 'run-1'], deps);
+  const code = await statusRun([...OUT, '--run', 'run-1'], deps);
   assert.equal(code, 0);
   assert.equal(stdout.text, '');
+});
+
+test('status with no --out names no folder, reads nothing and exits 2 with the usage', async () => {
+  const fs = createFakeFs({ [`${runs}/run-1/status.json`]: JSON.stringify({ phases: [{ stage: 'inventory', state: 'done', attempts: 1 }] }) });
+  const stdout = createSink();
+  const stderr = createSink();
+  const code = await statusRun([], baseDeps({ fs, stdout, stderr }));
+  assert.equal(code, 2);
+  assert.match(stderr.text, /usage: osstrich status --out <path>/);
+  assert.equal(stdout.text, '');
+});
+
+test('status resolves a relative --out against the current folder', async () => {
+  const fs = createFakeFs({ '/repo/runs/run-1/status.json': JSON.stringify({ phases: [{ stage: 'rank', state: 'done', attempts: 1 }] }) });
+  const stdout = createSink();
+  const code = await statusRun(['--out', 'runs', '--run', 'run-1'], baseDeps({ fs, stdout }));
+  assert.equal(code, 0);
+  assert.match(stdout.text, /rank done attempts=1/);
 });

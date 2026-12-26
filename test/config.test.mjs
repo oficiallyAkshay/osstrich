@@ -5,13 +5,14 @@ import { OsstrichError } from '../lib/errors.mjs';
 import { createFakeFs } from './helpers/fake-fs.mjs';
 
 const repoRoot = '/repo';
-const homedir = '/home/tester';
+const homedir = '/sandbox';
 
 test('loadConfig applies every built-in default when no file exists', () => {
   const fs = createFakeFs();
   const config = loadConfig({ repoRoot, fs, env: {}, homedir });
 
-  assert.equal(config.stateDir, '/home/tester/.osstrich');
+  assert.equal(config.stateDir, undefined);
+  assert.equal(config.runsDir, undefined);
   assert.equal(config.classification, null);
   assert.equal(config.scrubTerms, null);
   assert.equal(config.hosts, null);
@@ -23,51 +24,18 @@ test('loadConfig applies every built-in default when no file exists', () => {
   assert.deepEqual(config.agent, { command: null, model: null });
 });
 
-// The exact defect-1 string: a stateDir default embedding `${VAR:-~/...}`,
-// with the var unset, must resolve to an absolute path under homedir instead
-// of throwing "state dir must be absolute" on the literal `~/.openclaw/osstrich`.
-test('loadConfig resolves a ${VAR:-~/default} stateDir with the var unset', () => {
-  const fs = createFakeFs({
-    '/repo/.osstrich.json': JSON.stringify({ stateDir: '${OPENCLAW_STATE_DIR:-~/.openclaw}/osstrich' }),
-  });
-  const config = loadConfig({ repoRoot, fs, env: {}, homedir });
-  assert.equal(config.stateDir, '/home/tester/.openclaw/osstrich');
-});
-
-test('loadConfig resolves the same ${VAR:-~/default} stateDir when the var is set to an absolute path', () => {
-  const fs = createFakeFs({
-    '/repo/.osstrich.json': JSON.stringify({ stateDir: '${OPENCLAW_STATE_DIR:-~/.openclaw}/osstrich' }),
-  });
-  const config = loadConfig({ repoRoot, fs, env: { OPENCLAW_STATE_DIR: '/custom/state' }, homedir });
-  assert.equal(config.stateDir, '/custom/state/osstrich');
-});
-
-test('loadConfig resolves a bare ~ stateDir to homedir', () => {
-  const fs = createFakeFs({ '/repo/.osstrich.json': JSON.stringify({ stateDir: '~' }) });
-  const config = loadConfig({ repoRoot, fs, env: {}, homedir });
-  assert.equal(config.stateDir, homedir);
-});
-
 test('a classification/scrubTerms default containing ~ expands against homedir, not repoRoot', () => {
   const fs = createFakeFs({
     '/repo/.osstrich.json': JSON.stringify({
       classification: '~/.osstrich/classification.md',
       scrubTerms: '${OSSTRICH_SCRUB_DIR:-~/.osstrich}/scrub-terms.txt',
     }),
-    '/home/tester/.osstrich/classification.md': '# classification',
-    '/home/tester/.osstrich/scrub-terms.txt': 'term\n',
+    '/sandbox/.osstrich/classification.md': '# classification',
+    '/sandbox/.osstrich/scrub-terms.txt': 'term\n',
   });
   const config = loadConfig({ repoRoot, fs, env: {}, homedir });
-  assert.equal(config.classification, '/home/tester/.osstrich/classification.md');
-  assert.equal(config.scrubTerms, '/home/tester/.osstrich/scrub-terms.txt');
-});
-
-test('OSSTRICH_STATE_DIR wins over the config file and the default', () => {
-  const fs = createFakeFs({
-    '/repo/.osstrich.json': JSON.stringify({ stateDir: '/wherever' }),
-  });
-  const config = loadConfig({ repoRoot, fs, env: { OSSTRICH_STATE_DIR: '/from-env' }, homedir });
-  assert.equal(config.stateDir, '/from-env');
+  assert.equal(config.classification, '/sandbox/.osstrich/classification.md');
+  assert.equal(config.scrubTerms, '/sandbox/.osstrich/scrub-terms.txt');
 });
 
 test('OSSTRICH_AGENT and OSSTRICH_MODEL win over configured agent values', () => {
@@ -86,7 +54,7 @@ test('OSSTRICH_AGENT and OSSTRICH_MODEL win over configured agent values', () =>
 
 test('expandString expands a leading ~ against homedir', () => {
   assert.equal(expandString('~', { env: {}, homedir }), homedir);
-  assert.equal(expandString('~/.osstrich', { env: {}, homedir }), '/home/tester/.osstrich');
+  assert.equal(expandString('~/.osstrich', { env: {}, homedir }), '/sandbox/.osstrich');
 });
 
 test('expandString expands ${VAR} and ${VAR:-default}', () => {
@@ -104,7 +72,7 @@ test('expandString expands ${VAR} and ${VAR:-default}', () => {
 test('expandString expands a leading ~ that only appears after ${VAR:-default} substitution', () => {
   assert.equal(
     expandString('${OPENCLAW_STATE_DIR:-~/.openclaw}/osstrich', { env: {}, homedir }),
-    '/home/tester/.openclaw/osstrich',
+    '/sandbox/.openclaw/osstrich',
   );
   assert.equal(
     expandString('${OPENCLAW_STATE_DIR:-~/.openclaw}/osstrich', { env: { OPENCLAW_STATE_DIR: '/abs/state' }, homedir }),
@@ -169,60 +137,38 @@ test('DEFAULT_SKIP_DIRS is exported and matches loadConfig\'s own built-in defau
   assert.deepEqual(config.skipDirs, DEFAULT_SKIP_DIRS);
 });
 
-// A relative config `stateDir` must never silently join against repoRoot —
-// discover.md's run-directory invariant is "never inside the repo," and a
-// run's partials can carry upstream issue/PR text, not just our own code.
-test('a relative config stateDir throws OsstrichConfigError instead of resolving inside the repo', () => {
-  const fs = createFakeFs({ '/repo/.osstrich.json': JSON.stringify({ stateDir: 'relative-state-dir' }) });
-  assert.throws(
-    () => loadConfig({ repoRoot, fs, env: {}, homedir }),
-    (err) => {
-      assert.ok(err instanceof OsstrichConfigError);
-      assert.match(err.message, /relative-state-dir/);
-      assert.match(err.message, /state dir must be absolute and outside the repository/);
-      return true;
-    },
-  );
+// An old config that sets stateDir gets one clear message that names the
+// replacement; the value is never used, whatever it holds.
+for (const value of ['/elsewhere/state', 'relative', '', '${VAR:-~/x}']) {
+  test(`a config that sets stateDir (${JSON.stringify(value)}) throws one message naming --out`, () => {
+    const fs = createFakeFs({ '/repo/.osstrich.json': JSON.stringify({ stateDir: value }) });
+    assert.throws(
+      () => loadConfig({ repoRoot, fs, env: {}, homedir }),
+      (err) => {
+        assert.ok(err instanceof OsstrichConfigError);
+        assert.match(err.message, /sets stateDir, which osstrich no longer reads/);
+        assert.match(err.hint, /Remove stateDir from \/repo\/\.osstrich\.json/);
+        assert.match(err.hint, /--out <path>/);
+        return true;
+      },
+    );
+  });
+}
+
+test('OSSTRICH_STATE_DIR in the environment is ignored: nothing reads it any more', () => {
+  const config = loadConfig({ repoRoot, fs: createFakeFs(), env: { OSSTRICH_STATE_DIR: '/from-env' }, homedir });
+  assert.equal(config.stateDir, undefined);
 });
 
-test('a relative OSSTRICH_STATE_DIR throws the same way as a relative config value', () => {
+test('saveConfig refuses to write a stateDir key', () => {
   const fs = createFakeFs();
-  assert.throws(
-    () => loadConfig({ repoRoot, fs, env: { OSSTRICH_STATE_DIR: 'relative-env-state-dir' }, homedir }),
-    (err) => err instanceof OsstrichConfigError,
-  );
+  assert.throws(() => saveConfig({ repoRoot, fs, patch: { stateDir: '/x' } }), OsstrichConfigError);
+  assert.equal(fs.existsSync('/repo/.osstrich.json'), false);
 });
 
-test('an absolute stateDir nested inside repoRoot throws too, and names the resolved value', () => {
-  const fs = createFakeFs({ '/repo/.osstrich.json': JSON.stringify({ stateDir: '/repo/osstrich-runs' }) });
-  assert.throws(
-    () => loadConfig({ repoRoot, fs, env: {}, homedir }),
-    (err) => {
-      assert.ok(err instanceof OsstrichConfigError);
-      assert.match(err.message, /\/repo\/osstrich-runs/);
-      return true;
-    },
-  );
-});
-
-test('a stateDir equal to repoRoot itself throws too, not just a nested one', () => {
-  const fs = createFakeFs({ '/repo/.osstrich.json': JSON.stringify({ stateDir: '/repo' }) });
-  assert.throws(
-    () => loadConfig({ repoRoot, fs, env: {}, homedir }),
-    (err) => err instanceof OsstrichConfigError,
-  );
-});
-
-test('an absolute stateDir outside repoRoot resolves with no throw', () => {
-  const fs = createFakeFs({ '/repo/.osstrich.json': JSON.stringify({ stateDir: '/elsewhere/state' }) });
-  const config = loadConfig({ repoRoot, fs, env: {}, homedir });
-  assert.equal(config.stateDir, '/elsewhere/state');
-});
-
-test('a stateDir that expands to an empty string is returned as-is (never absolute-checked or thrown on)', () => {
-  const fs = createFakeFs({ '/repo/.osstrich.json': JSON.stringify({ stateDir: '' }) });
-  const config = loadConfig({ repoRoot, fs, env: {}, homedir });
-  assert.equal(config.stateDir, '');
+test('a config file holding a bare JSON array reaches the schema check, not the stateDir message', () => {
+  const fs = createFakeFs({ '/repo/.osstrich.json': '[]' });
+  assert.throws(() => loadConfig({ repoRoot, fs, env: {}, homedir }), /Invalid config/);
 });
 
 test('a wrong-typed value throws a named CONFIG error', () => {

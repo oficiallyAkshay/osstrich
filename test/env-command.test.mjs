@@ -3,14 +3,15 @@ import assert from 'node:assert/strict';
 import realFs, { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { randomBytes } from 'node:crypto';
 import { execa } from 'execa';
 import { run as envRun } from '../lib/commands/env.mjs';
 import { createFakeFs } from './helpers/fake-fs.mjs';
 import { createSink, createFakePrompts } from './helpers/fake-io.mjs';
 
 const repoRoot = '/repo';
-const homedir = '/home/tester';
-const SECRET = 'ghp_totallySecretToken123';
+const homedir = '/sandbox';
+const SECRET = randomBytes(12).toString('hex');
 
 function baseDeps(overrides = {}) {
   return {
@@ -30,15 +31,15 @@ test('env list never prints a value, only presence', async () => {
   const stdout = createSink();
   const deps = baseDeps({
     stdout,
-    env: { OSSTRICH_STATE_DIR: '/x', GH_TOKEN: SECRET },
+    env: { OSSTRICH_AGENT: 'x', GH_TOKEN: SECRET },
   });
 
   const code = await envRun(['list'], deps);
 
   assert.equal(code, 0);
-  assert.match(stdout.text, /OSSTRICH_STATE_DIR set/);
+  assert.match(stdout.text, /OSSTRICH_AGENT set/);
   assert.match(stdout.text, /OSSTRICH_MODEL unset/);
-  assert.match(stdout.text, /OSSTRICH_AGENT unset/);
+  assert.doesNotMatch(stdout.text, /OSSTRICH_STATE_DIR/);
   assert.match(stdout.text, /GH_TOKEN set/);
   assert.doesNotMatch(stdout.text, /[=]/);
   assert.doesNotMatch(stdout.text, new RegExp(SECRET));
@@ -64,12 +65,12 @@ test('env set shells out to dotenvx when the repo already uses it', async () => 
   };
   const deps = baseDeps({ fs, exec });
 
-  const code = await envRun(['set', 'OPENAI_API_KEY', 'sk-abc'], deps);
+  const code = await envRun(['set', 'OPENAI_API_KEY', `value-${SECRET}`], deps);
 
   assert.equal(code, 0);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].file, 'dotenvx');
-  assert.deepEqual(calls[0].args, ['set', 'OPENAI_API_KEY', 'sk-abc']);
+  assert.deepEqual(calls[0].args, ['set', 'OPENAI_API_KEY', `value-${SECRET}`]);
   // The plain .env file was left completely alone.
   assert.equal(fs.existsSync('/repo/.env'), false);
 });

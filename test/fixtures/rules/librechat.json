@@ -1,0 +1,38 @@
+{
+  "repo": "danny-avila/LibreChat",
+  "readOn": "2026-12-23",
+  "expect": {
+    "verdict": "review-each",
+    "conditions": [
+      "wait-for-assignment"
+    ]
+  },
+  "files": {
+    ".github/CONTRIBUTING.md": "You are the author of anything you submit. If you cannot explain in review why the change is correct, what it affects, and why the tests cover it, it is not ready. Say in the issue that you would like to take it, and wait to be assigned. Features need prior approval as described above; agent assistance does not exempt a feature from the roadmap or the discussions board."
+  },
+  "guides": {},
+  "answer": {
+    "verdict": "review-each",
+    "conditions": [
+      "wait-for-assignment",
+      "issue-accepted-first"
+    ],
+    "quotes": [
+      {
+        "claim": "verdict",
+        "sentence": "You are the author of anything you submit. If you cannot explain in review why the change is correct, what it affects, and why the tests cover it, it is not ready.",
+        "address": "danny-avila/LibreChat/.github/CONTRIBUTING.md"
+      },
+      {
+        "claim": "wait-for-assignment",
+        "sentence": "Say in the issue that you would like to take it, and wait to be assigned.",
+        "address": "danny-avila/LibreChat/.github/CONTRIBUTING.md"
+      },
+      {
+        "claim": "issue-accepted-first",
+        "sentence": "Features need prior approval as described above; agent assistance does not exempt a feature from the roadmap or the discussions board.",
+        "address": "danny-avila/LibreChat/.github/CONTRIBUTING.md"
+      }
+    ]
+  }
+}

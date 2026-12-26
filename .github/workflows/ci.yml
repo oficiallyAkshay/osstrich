@@ -54,6 +54,16 @@ jobs:
           curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" | tar -xz -C "$RUNNER_TEMP" gitleaks
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - run: npm test
+      # The run keeps all its folders in one root and removes it at the end,
+      # so nothing of it may be left in the temp folder.
+      - name: no test folder left
+        run: |
+          left=$(find "${RUNNER_TEMP}" /tmp -maxdepth 1 -name 'osstrich-*' | sort -u)
+          if [ -n "${left}" ]; then
+            echo "left behind by the test run:" >&2
+            echo "${left}" >&2
+            exit 1
+          fi
 
       # One report per run, so only the newest leg uploads. The upload is
       # tokenless: it authenticates with the job's OIDC identity, which
@@ -131,6 +141,14 @@ jobs:
         with:
           fix: "false"
           verify: "true"
+
+      # Refuses a pull request or push that adds a key, contact detail,
+      # message export, notes file, database or old history. It scans only the
+      # new commits, by the general rules only, and takes no private list,
+      # hash or secret. It is pinned to the full commit of its newest release.
+      # It runs inside this required job, so it adds no job.
+      - name: spillproof
+        uses: oficiallyAkshay/spillproof@45c1587657a5159385b83ae00f3cd6a7935d15f9 # v0.3.0
 
       - name: secrets scan
         uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
