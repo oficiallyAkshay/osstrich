@@ -14,14 +14,14 @@ test('loadEnv returns the env unchanged when there is no .env file', () => {
 
 test('loadEnv merges .env values without mutating process.env', () => {
   const repoRoot = mkdtempSync(path.join(tmpdir(), 'osstrich-env-'));
-  writeFileSync(path.join(repoRoot, '.env'), 'OSSTRICH_STATE_DIR=hello\n');
+  writeFileSync(path.join(repoRoot, '.env'), 'OSSTRICH_MODEL=hello\n');
 
-  const before = process.env.OSSTRICH_STATE_DIR;
+  const before = process.env.OSSTRICH_MODEL;
   const merged = loadEnv({ repoRoot, fs, env: { KEPT: '1' } });
 
-  assert.equal(merged.OSSTRICH_STATE_DIR, 'hello');
+  assert.equal(merged.OSSTRICH_MODEL, 'hello');
   assert.equal(merged.KEPT, '1');
-  assert.equal(process.env.OSSTRICH_STATE_DIR, before);
+  assert.equal(process.env.OSSTRICH_MODEL, before);
 });
 
 test('an agent stage gets only the .env settings osstrich uses', async () => {

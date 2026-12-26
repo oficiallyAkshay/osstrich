@@ -1,0 +1,36 @@
+{
+  "repo": "penpot/penpot",
+  "readOn": "2026-12-23",
+  "expect": {
+    "verdict": "review-each",
+    "conditions": []
+  },
+  "files": {
+    "CONTRIBUTING.md": "If AI-assisted content is used, it must be carefully reviewed and verified by a human before submission. AI providers, agents and bots are not allowed there; for AI participation add an `AI-assisted-by: <model-name>` trailer instead. An issue is open to contributions only after a maintainer says so in the issue itself."
+  },
+  "guides": {},
+  "answer": {
+    "verdict": "review-each",
+    "conditions": [
+      "disclose-ai",
+      "issue-accepted-first"
+    ],
+    "quotes": [
+      {
+        "claim": "verdict",
+        "sentence": "If AI-assisted content is used, it must be carefully reviewed and verified by a human before submission.",
+        "address": "penpot/penpot/CONTRIBUTING.md"
+      },
+      {
+        "claim": "disclose-ai",
+        "sentence": "AI providers, agents and bots are not allowed there; for AI participation add an `AI-assisted-by: <model-name>` trailer instead.",
+        "address": "penpot/penpot/CONTRIBUTING.md"
+      },
+      {
+        "claim": "issue-accepted-first",
+        "sentence": "An issue is open to contributions only after a maintainer says so in the issue itself.",
+        "address": "penpot/penpot/CONTRIBUTING.md"
+      }
+    ]
+  }
+}

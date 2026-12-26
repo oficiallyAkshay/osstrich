@@ -32,6 +32,8 @@ When another open PR targets the same issue:
 
 ## Scrubbing — every draft, before it's shown or pushed
 
+Right before the push and the PR, also run `osstrich rules <owner/repo> --against <runDir>/rules.json`: exit 2 (the rules got stricter since the first read, or cannot be read) stops the push, the same way a scrub finding does.
+
 Check every one of these, every time, not just when something seems sensitive. Run `osstrich scrub <changed files>` on the diff and `osstrich scrub --text="<PR body>"` on the PR text (always the `--text=` form, so a body that starts with a dash is read as text); it always applies the standard secret rules, and any finding or failure stops the push.
 
 - **Your own internal system names** (your product/agent names, internal file paths, internal tooling) — grep the actual diff and PR body text for them; don't rely on having "kept them out" by intention alone.

@@ -1,0 +1,7 @@
+{
+  "pathAllow": [
+    { "glob": ".githooks/pre-push", "rules": ["disallowed-dir"], "reason": "the project's own pre-push hook that runs the linter" },
+    { "glob": ".ossemble/state.json", "rules": ["disallowed-dir"], "reason": "the project's own record of opted-in release secrets, holds no key" },
+    { "glob": ".pre-commit-config.yaml", "rules": ["disallowed-file"], "reason": "the project's own pre-commit hook list that CI also reads" }
+  ]
+}
