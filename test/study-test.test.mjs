@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import nodeFs from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { MIN_ISSUES, MIN_MERGED, MIN_PULLS, PICKS, createAsk, parseFile, runStudyTest } from '../lib/study-test.mjs';
+import { MIN_ISSUES, MIN_MERGED, MIN_PULLS, PICKS, createAsk, parseFile, refuseUnfair, runStudyTest } from '../lib/study-test.mjs';
 import { loadRecord } from '../lib/study-learning.mjs';
 import { run as studyRun } from '../lib/commands/study.mjs';
 import { main } from '../bin/osstrich.mjs';
@@ -171,6 +171,14 @@ test('test 1 takes the newest 30 closed, reads edited ones as first written, lea
   assert.deepEqual([picked[0], picked.length], [7, 30]);
 });
 
+test('test 1 leaves out a pull request opened before the file day but closed after it', async () => {
+  const early = pull(500, { merged: false, lines: 800, files: 9, extra: { createdAt: '2025-02-20T10:00:00Z', closedAt: at(90) } });
+  const { out } = await go([...standardItems(), early], standIn(helpful));
+  const numbers = JSON.parse(nodeFs.readFileSync(out, 'utf8')).hidden.test1.items.map((v) => v.number);
+  assert.equal(numbers.includes(500), false);
+  assert.equal(numbers.length, 30);
+});
+
 test('test 2 is too small below 40 issues, counts the team\'s apart and leaves out edited ones', async () => {
   const keep = (n) => standardItems().filter((item) => item.kind !== 'issue' || item.number <= 100 + n || item.number === 200);
   const short = await go(keep(39), standIn(helpful));
@@ -246,15 +254,11 @@ test('a file with no size range fails test 3', async () => {
   assert.deepEqual(parseFile(learningFile()).range, { lines: [1, 100], files: [1, 3] });
 });
 
-test('the run refuses a file whose day is not before every hidden item', async () => {
-  // Pull request 7 was opened 2025-03-09; a file of that day could have seen it.
-  await assert.rejects(go(standardItems(), standIn(helpful), { file: learningFile('', '2025-03-09') }), (error) => {
-    assert.equal(error.code, 'STATE');
-    assert.match(error.message, /not after the file's day 2025-03-09/);
-    return true;
-  });
-  // the day before the first hidden item (opened 2025-03-09) is fair
-  assert.equal(await field(standardItems(), standIn(helpful), { file: learningFile('', '2025-03-08') }, (report) => report.tests.merged.status), 'pass');
+test('a file whose day falls among the pull requests hides only those opened after it', async () => {
+  // Pull request 7 was opened 2025-03-09; a file of that day could have seen it, so it is no hidden item.
+  const { out } = await go(standardItems(), standIn(helpful), { file: learningFile('', '2025-03-09') });
+  const numbers = JSON.parse(nodeFs.readFileSync(out, 'utf8')).hidden.test1.items.map((v) => v.number);
+  assert.equal(numbers.some((n) => n <= 7), false);
 });
 
 test('the run refuses a window inside what the model knows', async () => {
@@ -474,4 +478,9 @@ test('osstrich study test goes through the main entry and reports a failure as e
   const code = await main(['study', 'test', REPO, '--file', 'missing.md', '--from', 'nowhere', '--out', 'o', '--knowledge-ends', KNOWS], { fs: nodeFs, stdout: createSink(), stderr, cwd: tmp(), env: {}, homedir: tmp(), exec: async () => ({ stdout: '' }) });
   assert.equal(code, 2);
   assert.match(stderr.text, /osstrich study: FAILED/);
+});
+
+test('the run refuses a hidden item opened on or before the file day', () => {
+  const hidden = { windowStart: '2025-03-02', firstHidden: '2025-01-15T10:00:00Z', allSized: [] };
+  assert.throws(() => refuseUnfair({ file: { day: '2025-02-01', range: null }, hidden, knowledgeEnds: '2024-12-31' }), /a hidden item was opened 2025-01-15, not after the file's day 2025-02-01/);
 });
