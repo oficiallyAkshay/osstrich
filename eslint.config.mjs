@@ -80,7 +80,7 @@ export default [
       // test): every regex here matches ASCII-domain text — GitHub URLs,
       // file paths, CLI flags, JSON/TOML punctuation, env var names. None
       // ever runs against free-form multi-byte human text where the `u`
-      // flag's astral-plane/surrogate-pair correctness would matter, so
+      // flag's supplementary-plane/surrogate-pair correctness would matter, so
       // adding it 148 times would be a blind, unverifiable-by-eye change to
       // every regex literal in the codebase for a correctness class that
       // doesn't apply here — including real risk of a silent behavior
