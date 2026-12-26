@@ -1,0 +1,18 @@
+{
+  "badge": "2,212 (7d) \u2022 5,702 (all-time)",
+  "last7": 2212,
+  "last7_short": "2,212",
+  "metric": "clones",
+  "repo": "oficiallyAkshay/osstrich",
+  "schema": 1,
+  "since": "2026-09-05",
+  "total": 5702,
+  "total_short": "5,702",
+  "updated": "2026-12-26",
+  "window": {
+    "count": 2368,
+    "days": 14,
+    "uniques": 428
+  },
+  "window_short": "2,368"
+}
