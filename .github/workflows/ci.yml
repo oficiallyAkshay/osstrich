@@ -1,6 +1,6 @@
 # The test suite on every push to main and every pull request. release.yml
-# runs the same tests, but only once a version tag exists, which is far too
-# late to learn that main is broken.
+# runs the same tests again before it cuts a release, which is too late to
+# learn that main is broken.
 name: ci
 
 on:
