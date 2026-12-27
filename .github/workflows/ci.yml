@@ -148,7 +148,7 @@ jobs:
       # hash or secret. It is pinned to the full commit of its newest release.
       # It runs inside this required job, so it adds no job.
       - name: spillproof
-        uses: oficiallyAkshay/spillproof@45c1587657a5159385b83ae00f3cd6a7935d15f9 # v0.3.0
+        uses: oficiallyAkshay/spillproof@0d75456e6d075f2447c77567db00dee024f2349d # v0.3.1
 
       - name: secrets scan
         uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
