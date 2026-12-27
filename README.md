@@ -50,7 +50,7 @@ Look elsewhere when:
 
 Install it from the tarball GitHub attaches to each release; the exact command is in CONTRIBUTING.
 
-The latest release is v0.0.1, and its tarball matches commit 7b825d1. The tarball lags main: later changes to `lib`, `bin` and `skill`, including `skill/references/how-it-thinks.md` that AGENTS.md points to, are not in it.
+Each merge that changes what users run (`bin`, `lib`, `skill` or the README) cuts a release, so the latest release tarball tracks main.
 
 ## How it compares
 
