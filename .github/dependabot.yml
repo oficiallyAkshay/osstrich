@@ -23,3 +23,11 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+
+  # The osv-scanner version that repo-checks.yml runs.
+  - package-ecosystem: "docker"
+    directory: "/.github/osv-scanner"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
