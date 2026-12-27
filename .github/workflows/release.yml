@@ -11,6 +11,12 @@
 # release tag, so the later run covers what the dropped one missed. A run with
 # nothing due after the newest tag does nothing, so a repeated run never
 # repeats a version.
+# The private word scan needs the repository secret OSSTRICH_PRIVATE_WORDS,
+# which the maintainer sets by hand; the word list is never in the repository.
+# A release without it stops and publishes nothing. A failed run opens one
+# issue named "Release failed" (the `report` job) and the next successful run
+# closes it. The retry is the next push to main or a start by hand: both compare
+# with the newest release tag, so the missed release is cut then.
 # Packs the package and attaches it to the release as osstrich.tgz, so `npm
 # install` of that file is one counted download and the README's installs
 # badge stays live.
@@ -80,3 +86,30 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: v${{ steps.decide.outputs.next }}
         run: gh release create "$TAG" osstrich.tgz --target "$GITHUB_SHA" --generate-notes
+
+  # A failed run is not left as a red check on main alone: it opens one issue
+  # that names the run. The next run that succeeds closes it.
+  report:
+    needs: attach
+    if: ${{ always() && needs.attach.result != 'cancelled' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RESULT: ${{ needs.attach.result }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - run: |
+          open=$(gh issue list --state open --search '"Release failed" in:title' --json number,title --jq '[.[] | select(.title == "Release failed")][0].number // empty')
+          if [ "$RESULT" = "success" ]; then
+            if [ -n "$open" ]; then
+              gh issue close "$open" --comment "A later release run succeeded: $RUN_URL"
+            fi
+          elif [ -n "$open" ]; then
+            gh issue comment "$open" --body "The release run failed again: $RUN_URL"
+          else
+            gh issue create --title "Release failed" --body "A release run failed: $RUN_URL. Read its leak step: a release without the OSSTRICH_PRIVATE_WORDS secret stops. Fix the cause, then push to main or start the release workflow by hand; it compares with the newest release tag and cuts what is due."
+          fi
