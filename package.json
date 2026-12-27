@@ -36,7 +36,9 @@
     "eslint": "10.17.0",
     "eslint-plugin-n": "18.6.0",
     "eslint-plugin-unicorn": "81.0.2",
-    "globals": "17.15.0"
+    "globals": "17.15.0",
+    "jscpd": "5.4.4",
+    "knip": "6.58.0"
   },
   "overrides": {
     "minimatch": "^11.0.1"

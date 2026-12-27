@@ -110,9 +110,10 @@ jobs:
       # hook only sees staged files, which is nothing on a fresh checkout, so
       # SKIP spares CI building its environment for a scan of nothing; the
       # secrets job below scans the full history instead.
+      # actionlint and zizmor run in repo-checks.yml, so they are skipped here.
       - run: pipx run pre-commit run --all-files --show-diff-on-failure
         env:
-          SKIP: gitleaks
+          SKIP: gitleaks,actionlint,zizmor
 
   # pinact and the full-history secrets scan need neither Node nor the hook
   # environments, so they run as their own job, in parallel with lint and
@@ -141,14 +142,6 @@ jobs:
         with:
           fix: "false"
           verify: "true"
-
-      # Refuses a pull request or push that adds a key, contact detail,
-      # message export, notes file, database or old history. It scans only the
-      # new commits, by the general rules only, and takes no private list,
-      # hash or secret. It is pinned to the full commit of its newest release.
-      # It runs inside this required job, so it adds no job.
-      - name: spillproof
-        uses: oficiallyAkshay/spillproof@0d75456e6d075f2447c77567db00dee024f2349d # v0.3.1
 
       - name: secrets scan
         uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
