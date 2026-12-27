@@ -17,9 +17,12 @@ import fs from "node:fs";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
-const TAG = /^v(\d+)\.(\d+)\.(\d+)$/;
+const TAG = /^v(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)$/;
 
-const parse = (tag) => TAG.exec(tag)?.slice(1).map(Number);
+const parse = (tag) => {
+	const { major, minor, patch } = TAG.exec(tag)?.groups ?? {};
+	return major === undefined ? undefined : [Number(major), Number(minor), Number(patch)];
+};
 
 export const newestTag = (tags) =>
 	tags
