@@ -51,7 +51,7 @@ jobs:
       # old history. The public rules only: it takes no private list. Blocks.
       - name: spillproof
         if: ${{ !cancelled() }}
-        uses: oficiallyAkshay/spillproof@1ab9f1b807be23ccd468b08552b921350b8e707e # v0.3.3
+        uses: oficiallyAkshay/spillproof@ab70fbb6ce53da212970f7d22e8e0d5318c9770c # v0.3.3
 
       # Blocks only a hole this pull request adds: the head lockfile is
       # compared with the base branch's, so a hole already on main passes.
