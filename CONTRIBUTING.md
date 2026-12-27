@@ -71,13 +71,13 @@ A merge never cuts a release. A release is cut on purpose, by pushing a version 
 | --- | --- | --- |
 | test suite with coverage | `test`, on Node 22 and 24 | yes |
 | coverage upload | `test`, Node 24 only | no |
-| pre-commit hooks (eslint, actionlint, zizmor; the gitleaks hook is skipped in CI, as it sees only staged files) | `lint` | yes |
+| pre-commit hooks (eslint; the gitleaks hook is skipped in CI, as it sees only staged files, and actionlint and zizmor run in `repo-checks`) | `lint` | yes |
 | pinact (every action pinned to the commit its version comment names) | `pins-and-secrets` | yes |
 | secrets scan over the whole history (gitleaks-action, not a pre-commit hook here since it needs history a hook never sees) | `pins-and-secrets` | yes |
-| spillproof (new commits only, general rules only, no private list) | `pins-and-secrets` | yes |
+| zizmor, actionlint, spillproof (new commits only, general rules only, no private list), osv-scanner (only a hole the pull request adds), lychee (links between the repository's own files), knip | `repo-checks`, pull requests | yes |
+| lychee-outside (links to other sites), jscpd (copies, listed in the run summary) | `repo-checks`, pull requests | no, warns only |
 | gate | `ci` | yes |
 | README, CONTRIBUTING and docs check, every count badge run and verified | `readme check`, push to main, pull request and weekly | no |
-| dependency review of manifest changes | `dependency-review`, pull requests only | no |
 | dependency audit (`npm audit`) | `audit`, weekly and on a pull request touching `package-lock.json` | no |
 | dependabot auto-merge | pull requests from Dependabot | no, it only arms auto-merge; the checks above still gate the merge itself |
 | codeql | push, pull request and weekly | no, results in the Security tab |

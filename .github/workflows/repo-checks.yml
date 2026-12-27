@@ -1,0 +1,117 @@
+# Every check that reads the repository itself, in one job on every pull
+# request with no path filter. One step for each tool, named exactly like the
+# tool. Each step runs even when an earlier one failed, and the job fails when
+# a blocking step fails. A tool that is missing or crashes fails its step.
+# The warning steps never fail the job.
+name: repo-checks
+
+on:
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: repo-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  repo-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # spillproof reads the new commits and osv-scanner reads the base.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci
+
+      # Security of the workflow files. Blocks.
+      - name: zizmor
+        if: ${{ !cancelled() }}
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          version: 1.30.1
+          advanced-security: "false"
+          annotations: "true"
+
+      # Mistakes in the workflow files. Blocks.
+      - name: actionlint
+        if: ${{ !cancelled() }}
+        uses: raven-actions/actionlint@b2c081142d48083ced1b35912160cab58b91b816 # v2.3.0
+        with:
+          version: 1.7.12
+
+      # Refuses a key, contact detail, message export, notes file, database or
+      # old history. The public rules only: it takes no private list. Blocks.
+      - name: spillproof
+        if: ${{ !cancelled() }}
+        uses: oficiallyAkshay/spillproof@0d75456e6d075f2447c77567db00dee024f2349d # v0.3.1
+
+      # Blocks only a hole this pull request adds: the head lockfile is
+      # compared with the base branch's, so a hole already on main passes.
+      # The scanner image comes from .github/osv-scanner/Dockerfile.
+      - name: osv-scanner
+        if: ${{ !cancelled() }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -u
+          docker build --quiet --tag osv-scanner .github/osv-scanner
+          git worktree add --detach "${RUNNER_TEMP}/base" "${BASE_SHA}"
+          scan() {
+            # osv-scanner exits 1 when it finds a hole; the comparison below
+            # decides. Any other code is a crash, and it fails the step.
+            [ -f "$1/package-lock.json" ] || { : > "$2"; return 0; }
+            code=0
+            docker run --rm --volume "$1:/src:ro" osv-scanner \
+              scan source --format json --lockfile /src/package-lock.json > "$2" || code=$?
+            if [ "${code}" -gt 1 ]; then
+              echo "osv-scanner crashed with exit code ${code}" >&2
+              exit 1
+            fi
+          }
+          scan "${RUNNER_TEMP}/base" "${RUNNER_TEMP}/osv-base.json"
+          scan "${GITHUB_WORKSPACE}" "${RUNNER_TEMP}/osv-head.json"
+          node scripts/osv-new-holes.mjs "${RUNNER_TEMP}/osv-base.json" "${RUNNER_TEMP}/osv-head.json"
+
+      # A broken link between the repository's own files. Blocks.
+      - name: lychee
+        if: ${{ !cancelled() }}
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        with:
+          lycheeVersion: v0.24.2
+          args: --offline --no-progress '**/*.md'
+          fail: true
+
+      # Links to other sites. Only warns.
+      - name: lychee-outside
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        with:
+          lycheeVersion: v0.24.2
+          args: --no-progress --scheme https '**/*.md'
+          fail: false
+
+      # Copies. Only warns: the copies go in the run summary.
+      - name: jscpd
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: |
+          npx --no-install jscpd bin lib scripts --min-lines 8 --reporters console,markdown --output "${RUNNER_TEMP}/jscpd" || true
+          {
+            echo "### jscpd: copies"
+            cat "${RUNNER_TEMP}/jscpd/jscpd-report.md" 2>/dev/null || echo "no report"
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      # Unused files, exports and dependencies. Blocks. Each false alarm is an
+      # exception in knip.jsonc with its reason.
+      - name: knip
+        if: ${{ !cancelled() }}
+        run: npx --no-install knip
