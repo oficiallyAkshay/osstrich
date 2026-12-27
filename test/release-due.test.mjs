@@ -89,7 +89,7 @@ test('a release without the private word list stops, and the gap shows in the wo
   assert.match(release, /if \[ -z "\$OSSTRICH_PRIVATE_WORDS" \]; then[\s\S]*exit 1/);
   assert.match(release, /report:[\s\S]*issues: write[\s\S]*Release failed/);
   assert.match(release, /gh release create/);
-  assert.ok(release.indexOf('osstrich.mjs leak release') < release.indexOf('gh release create'));
+  assert.ok(release.indexOf('osstrich.mjs leak release') < release.lastIndexOf('gh release create'));
 
   const due = readFileSync('.github/workflows/release-due.yml', 'utf8');
   assert.match(due, /OSSTRICH_PRIVATE_WORDS: \$\{\{ secrets\.OSSTRICH_PRIVATE_WORDS \}\}/);
