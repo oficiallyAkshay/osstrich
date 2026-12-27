@@ -1,0 +1,44 @@
+# Tells a pull request whether merging it cuts a release. The `release due`
+# job succeeds when a file users run changed since the newest release tag, this
+# pull request included, and is skipped when only words, tests or CI files
+# changed. It reads the repository and writes nothing, and it is not a required
+# check. The release workflow runs the same decision (scripts/release-due.mjs)
+# on each push to main.
+name: release due
+
+on:
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: release-due-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  decide:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      due: ${{ steps.decide.outputs.due }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The newest release tag and the commits since it.
+          fetch-depth: 0
+          persist-credentials: false
+      - id: decide
+        run: node scripts/release-due.mjs
+
+  # The name is exact: the live check of the release rule reads it.
+  release-due:
+    name: release due
+    needs: decide
+    if: ${{ needs.decide.outputs.due == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    permissions: {}
+    steps:
+      - run: echo "Merging this pull request cuts a release."

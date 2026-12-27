@@ -61,7 +61,7 @@ Symptom, then root cause, then what changed, then what ran. Short beats thorough
 
 ## Releases
 
-A merge never cuts a release. A release is cut on purpose, by pushing a version tag (`git tag -a v0.0.N && git push origin v0.0.N`); the tag-triggered workflow runs the tests, packs the package, and attaches it to the release. Versions stay in the 0.0.x series until the maintainer says otherwise.
+No release waits for a schedule, and no person raises a version number. Each pull request decides if it is a release, and the merge cuts it. A release is due when a file users run changed since the newest release tag: a path that `package.json` lists in `files` (`bin`, `lib`, `skill`, `README.md`, `LICENSE`), or `package.json` itself. A change of only words elsewhere, tests, scripts or CI files is not due. The job `release due` in the pull request's checks succeeds when the release is due, this pull request included, and is skipped when it is not; it writes nothing and is not a required check. A push to main starts `release.yml`, which runs the same decision (`scripts/release-due.mjs`), runs the tests and the private word check on the tree and the package, and then cuts one release with the next version: the newest release tag with its patch number raised. Two merges close together queue one run at a time; a later run covers what an earlier one missed by comparing with the newest release tag, and a repeated run finds nothing due. A start by hand (Actions, release, Run workflow) makes the same decision. Versions stay in the 0.0.x series until the maintainer says otherwise.
 
 ## What CI runs
 
@@ -76,6 +76,7 @@ A merge never cuts a release. A release is cut on purpose, by pushing a version 
 | secrets scan over the whole history (gitleaks-action, not a pre-commit hook here since it needs history a hook never sees) | `pins-and-secrets` | yes |
 | zizmor, actionlint, spillproof (new commits only, general rules only, no private list), osv-scanner (only a hole the pull request adds), lychee (links between the repository's own files), knip | `repo-checks`, pull requests | yes |
 | lychee-outside (links to other sites), jscpd (copies, listed in the run summary) | `repo-checks`, pull requests | no, warns only |
+| release due (skipped when the pull request changes only words, tests or CI files) | `release due`, pull requests | no |
 | gate | `ci` | yes |
 | README, CONTRIBUTING and docs check, every count badge run and verified | `readme check`, push to main, pull request and weekly | no |
 | dependency audit (`npm audit`) | `audit`, weekly and on a pull request touching `package-lock.json` | no |
