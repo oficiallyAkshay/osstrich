@@ -4,11 +4,6 @@
 # changed. It reads the repository and writes nothing, and it is not a required
 # check. The release workflow runs the same decision (scripts/release-due.mjs)
 # on each push to main.
-# That workflow stops without the private word list, a repository secret named
-# OSSTRICH_PRIVATE_WORDS that the maintainer sets by hand. A due pull request
-# from this repository also warns here when the secret is missing, so the gap
-# shows at merge time. A pull request from a fork never sees secrets, so it is
-# not asked.
 name: release due
 
 on:
@@ -47,8 +42,3 @@ jobs:
     permissions: {}
     steps:
       - run: echo "Merging this pull request cuts a release."
-      - if: ${{ github.event.pull_request.head.repo.full_name == github.repository && env.OSSTRICH_PRIVATE_WORDS == '' }}
-        run: |
-          echo "::warning title=Release will stop::OSSTRICH_PRIVATE_WORDS is not set on this repository, so the release after the merge stops at the private word scan. Set the secret first (see Releases in CONTRIBUTING.md)."
-        env:
-          OSSTRICH_PRIVATE_WORDS: ${{ secrets.OSSTRICH_PRIVATE_WORDS }}

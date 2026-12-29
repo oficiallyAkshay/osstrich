@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -79,19 +79,11 @@ test('in a repository: first release, repeated run, close merges, missed release
   }
 });
 
-test('a release without the private word list stops, and the gap shows in the workflows', () => {
-  const env = { ...process.env };
-  delete env.OSSTRICH_PRIVATE_WORDS;
-  const result = spawnSync(process.execPath, [path.resolve('bin/osstrich.mjs'), 'leak', 'tree'], { env, encoding: 'utf8' });
-  assert.equal(result.status, 2);
-
+test('a release needs no secret of its own, and a failed run opens an issue', () => {
   const release = readFileSync('.github/workflows/release.yml', 'utf8');
-  assert.match(release, /if \[ -z "\$OSSTRICH_PRIVATE_WORDS" \]; then[\s\S]*exit 1/);
+  const due = readFileSync('.github/workflows/release-due.yml', 'utf8');
+  for (const workflow of [release, due]) assert.doesNotMatch(workflow, /secrets\.|PRIVATE_WORDS/);
   assert.match(release, /report:[\s\S]*issues: write[\s\S]*Release failed/);
   assert.match(release, /gh release create/);
-  assert.ok(release.indexOf('osstrich.mjs leak release') < release.lastIndexOf('gh release create'));
-
-  const due = readFileSync('.github/workflows/release-due.yml', 'utf8');
-  assert.match(due, /OSSTRICH_PRIVATE_WORDS: \$\{\{ secrets\.OSSTRICH_PRIVATE_WORDS \}\}/);
-  assert.match(due, /::warning/);
+  assert.match(readFileSync('.github/workflows/repo-checks.yml', 'utf8'), /name: spillproof/);
 });
