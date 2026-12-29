@@ -82,7 +82,10 @@ test('in a repository: first release, repeated run, close merges, missed release
 test('a release needs no secret of its own, and a failed run opens an issue', () => {
   const release = readFileSync('.github/workflows/release.yml', 'utf8');
   const due = readFileSync('.github/workflows/release-due.yml', 'utf8');
-  for (const workflow of [release, due]) assert.doesNotMatch(workflow, /secrets\.|PRIVATE_WORDS/);
+  for (const workflow of [release, due]) {
+    assert.doesNotMatch(workflow, /secrets\.|PRIVATE_WORDS/);
+  }
+
   assert.match(release, /report:[\s\S]*issues: write[\s\S]*Release failed/);
   assert.match(release, /gh release create/);
   assert.match(readFileSync('.github/workflows/repo-checks.yml', 'utf8'), /name: spillproof/);
