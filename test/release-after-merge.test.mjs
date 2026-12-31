@@ -19,9 +19,10 @@ test('release.yml accepts a start by hand', () => {
 });
 
 test('no workflow with a schedule trigger starts or holds a release', () => {
-  for (const name of readdirSync(dir).filter((n) => n.endsWith('.yml'))) {
+  const names = readdirSync(dir).filter((n) => n.endsWith('.yml'));
+  for (const name of names) {
     const text = read(name);
-    const code = text.split('\n').filter((l) => !l.trim().startsWith('#')).join('\n');
+    const code = text.split('\n').filter((l) => !l.trimStart().startsWith('#')).join('\n');
     if (name === 'release.yml') {
       assert.doesNotMatch(code, /schedule:/, name);
     } else if (/^\s*schedule:/m.test(code)) {
