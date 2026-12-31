@@ -80,7 +80,7 @@ No release waits for a schedule, and no person raises a version number. Each pul
 | gate | `ci` | yes |
 | README, CONTRIBUTING and docs check, every count badge run and verified | `readme check`, push to main, pull request and weekly | no |
 | dependency audit (`npm audit`) | `audit`, weekly and on a pull request touching `package-lock.json` | no |
-| dependabot auto-merge | pull requests from Dependabot | no, it only arms auto-merge; the checks above still gate the merge itself |
+| dependabot auto-merge | pull requests from Dependabot | no, it arms auto-merge (the checks above still gate the merge itself), then waits for the merge and starts `release.yml` on main by hand, as a push by GITHUB_TOKEN starts no workflow; `release due` still decides if a release is cut |
 | codeql | push, pull request and weekly | no, results in the Security tab |
 | scorecard | push to main and weekly | no |
 | clonometer clone/view counter | daily schedule | no |

@@ -5,6 +5,10 @@
 # resets that clock without anyone watching for it. Auto-merge only arms
 # the merge: the branch ruleset's required "ci" check still has to pass
 # before GitHub actually merges anything.
+# A merge made by auto-merge with GITHUB_TOKEN starts no other workflow, so
+# release.yml never sees it. The second job waits for the merge and then
+# starts release.yml by hand on main; release-due.mjs still decides whether
+# anything is due, so a bump that changes nothing users run cuts no release.
 name: dependabot auto-merge
 
 on:
@@ -36,3 +40,34 @@ jobs:
           PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh pr merge --auto --rebase "$PR_URL"
+
+  release-after-merge:
+    needs: auto-merge
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      actions: write
+      pull-requests: read
+    steps:
+      - name: wait for the merge, then start release.yml on main
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          for _ in $(seq 1 220); do
+            state=$(gh pr view "$PR_URL" --json state --jq .state)
+            case "$state" in
+              MERGED)
+                gh workflow run release.yml --ref main
+                exit 0
+                ;;
+              CLOSED)
+                echo "closed without a merge: no release"
+                exit 0
+                ;;
+            esac
+            sleep 30
+          done
+          echo "not merged within the wait: the next push to main starts the release"
