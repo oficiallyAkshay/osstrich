@@ -1,0 +1,18 @@
+{
+  "badge": "2 (7d) \u2022 12 (all-time)",
+  "last7": 2,
+  "last7_short": "2",
+  "metric": "views",
+  "repo": "oficiallyAkshay/osstrich",
+  "schema": 1,
+  "since": "2026-09-05",
+  "total": 12,
+  "total_short": "12",
+  "updated": "2027-01-02",
+  "window": {
+    "count": 2,
+    "days": 14,
+    "uniques": 2
+  },
+  "window_short": "2"
+}
